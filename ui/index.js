@@ -382,6 +382,19 @@ function groupsDialog(host, t, onClose) {
     box.append(el("h3", undefined, t.groups));
     const list = el("div");
     box.append(list);
+    const bar = el("div", "sn-gmanage");
+    const nameInput = el("input");
+    nameInput.placeholder = t.groupName;
+    bar.append(nameInput);
+    const add = el("button", "sn-primary", t.newGroup);
+    bar.append(add);
+    const reload = async () => {
+      const d = await host.request("secretsNotes.data").catch(() => ({ groups: [] }));
+      uiState.groups = (d.groups ?? []).slice().sort((a, b) => a.order - b.order);
+      renderList(uiState.groups);
+      renderBoard(root(), host, t);
+    };
+    const root = () => uiState.root;
     const renderList = (groups) => {
       list.textContent = "";
       for (const g of groups) {
@@ -392,34 +405,32 @@ function groupsDialog(host, t, onClose) {
         const save = el("button", undefined, t.save);
         save.addEventListener("click", async () => {
           await host.request("secretsNotes.write", { op: "group.save", id: g.id, name: name.value.trim() });
-          onClose?.();
+          await reload();
         });
         const del = el("button", "sn-danger", t.removeGroup);
         del.title = t.removeGroupHint;
         del.addEventListener("click", async () => {
           await host.request("secretsNotes.write", { op: "group.remove", id: g.id });
-          onClose?.();
+          await reload();
         });
         row.append(save, del);
         list.append(row);
       }
       if (!groups.length) list.append(el("div", "sn-empty", "—"));
     };
-    renderList(uiState.groups);
-    const bar = el("div", "sn-gmanage");
-    const nameInput = el("input");
-    nameInput.placeholder = t.groupName;
-    bar.append(nameInput);
-    const add = el("button", "sn-primary", t.newGroup);
-    add.addEventListener("click", async () => {
+    box.append(bar);
+    const addHandler = async () => {
       const name = nameInput.value.trim();
       if (!name) return;
       const id = "g" + Math.random().toString(36).slice(2, 8);
       await host.request("secretsNotes.write", { op: "group.save", id, name });
-      onClose?.();
+      nameInput.value = "";
+      await reload();
+    };
+    add.addEventListener("click", addHandler);
+    nameInput.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") addHandler();
     });
-    bar.append(add);
-    box.append(bar);
     const actions = el("div", "sn-dialog-actions");
     const cancel = el("button", undefined, t.cancel);
     cancel.addEventListener("click", () => {
@@ -428,6 +439,7 @@ function groupsDialog(host, t, onClose) {
     });
     actions.append(cancel);
     box.append(actions);
+    reload();
   });
 }
 
