@@ -186,3 +186,5 @@ export default definePluginEntry({
     api.logger?.info?.(`[${PLUGIN_ID}] gateway methods registered (native bundle UI)`);
   },
 });
+
+// build: eye-toggle value column (force asset rebuild)
