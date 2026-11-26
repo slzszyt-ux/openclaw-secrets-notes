@@ -56,6 +56,9 @@ const I18N = {
     bulkMove: "批量移入",
     bulkMoveHint: "每行一个密钥名称，全部移入该分组",
     bulkMoved: (n) => `已移入 ${n} 条`,
+    showValues: "👁 显示值",
+    hideValues: "🙈 隐藏值",
+    writeOnly: "write-only 不可读",
     selectedCount: (n) => `已选 ${n} 条，移到分组：`,
     bulkApply: "应用",
     clearSelection: "取消选择",
@@ -110,6 +113,9 @@ const I18N = {
     bulkMove: "Bulk move",
     bulkMoveHint: "One secret name per line; all will join this group",
     bulkMoved: (n) => `Moved ${n} entries`,
+    showValues: "👁 Show values",
+    hideValues: "🙈 Hide values",
+    writeOnly: "write-only, never readable",
     selectedCount: (n) => `${n} selected, move to group:`,
     bulkApply: "Apply",
     clearSelection: "Clear",
@@ -133,7 +139,8 @@ const CSS = `
 .sn-root button.sn-danger{background:var(--danger,#b42318);border-color:var(--danger,#b42318);color:#fff}
 .sn-root label.sn-chk{color:var(--muted,#9aa3b5);user-select:none;display:flex;gap:4px;align-items:center}
 .sn-root .sn-count{color:var(--muted,#8b93a7);font-size:12px}
-.sn-root .sn-row{display:grid;grid-template-columns:18px 10px minmax(150px,220px) 52px 1fr auto;gap:8px;align-items:center;padding:8px 12px;border-radius:var(--radius,10px);background:var(--card,#141822);border:1px solid var(--border,#202636);margin-bottom:6px}
+.sn-root .sn-row{display:grid;grid-template-columns:18px 10px minmax(150px,200px) 52px minmax(90px,160px) 1fr auto;gap:8px;align-items:center;padding:8px 12px;border-radius:var(--radius,10px);background:var(--card,#141822);border:1px solid var(--border,#202636);margin-bottom:6px}
+.sn-root .sn-value{font-size:12px;word-break:break-all}
 .sn-root .sn-row.sn-selected{border-color:var(--primary,#1d4ed8);background:color-mix(in srgb,var(--primary,#1d4ed8) 8%,var(--card,#141822))}
 .sn-root .sn-bulkbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 12px;border-radius:var(--radius,10px);background:var(--bg-elevated,#171a23);border:1px solid var(--primary,#1d4ed8);margin-bottom:10px}
 .sn-root .sn-bulkbar select{max-width:200px}
@@ -722,6 +729,20 @@ function renderRow(root, host, t, r, inNoGroup) {
   if (r.dangling) name.append(el("span", undefined, ` (${t.orphan})`));
   row.append(name);
   row.append(el("span", "sn-kind " + (r.kind === "env" || r.kind === "secret" ? r.kind : ""), r.kind));
+  const value = el("div", "sn-value");
+  if (r.kind === "env") {
+    if (uiState.showValues && r.valuePreview) {
+      value.textContent = r.valuePreview;
+      value.classList.add("sn-mono");
+    } else {
+      value.textContent = "••••••••";
+      value.style.color = "var(--muted,#7d8598)";
+    }
+  } else {
+    value.textContent = uiState.showValues && r.kind === "secret" ? t.writeOnly : "••••••••";
+    value.style.color = "var(--muted,#7d8598)";
+  }
+  row.append(value);
   const note = el("textarea", "sn-note");
   note.value = r.note || "";
   note.placeholder = t.notePlaceholder;
@@ -814,10 +835,17 @@ const page = {
     missLabel.append(miss, el("span", undefined, t.missOnly));
     const count = el("span", "sn-count");
     const reload = el("button", undefined, t.reload);
+    const eye = el("button", undefined, uiState.showValues ? t.hideValues : t.showValues);
+    eye.title = t.showValues;
+    eye.addEventListener("click", () => {
+      uiState.showValues = !uiState.showValues;
+      eye.textContent = uiState.showValues ? t.hideValues : t.showValues;
+      renderBoard(container, host, t);
+    });
     const addBtn = el("button", "sn-primary", `+ ${t.add}`);
     const bulkBtn = el("button", undefined, t.bulk);
     const groupsBtn = el("button", undefined, t.groups);
-    bar.append(search, missLabel, count, addBtn, bulkBtn, groupsBtn, reload);
+    bar.append(search, missLabel, count, eye, addBtn, bulkBtn, groupsBtn, reload);
     const board = el("div", "sn-board");
     container.append(title, bar, board);
 
@@ -828,6 +856,7 @@ const page = {
       groups: [],
       query: "",
       missOnly: false,
+      showValues: false,
       selected: new Set(),
       refresh: null,
     };
