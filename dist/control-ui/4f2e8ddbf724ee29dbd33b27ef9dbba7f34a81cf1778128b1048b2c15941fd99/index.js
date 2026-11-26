@@ -616,6 +616,10 @@ function renderBoard(root, host, t) {
       });
       board.append(head);
       if (g.collapsed) continue;
+    } else {
+      const head = el("div", "sn-group");
+      head.append(el("span", "sn-caret", "▾"), el("span", "sn-gname", g.name), el("span", "sn-gcount", String(bucket.length)));
+      board.append(head);
     }
     for (const r of bucket) board.append(renderRow(root, host, t, r, g.id === ""));
   }
