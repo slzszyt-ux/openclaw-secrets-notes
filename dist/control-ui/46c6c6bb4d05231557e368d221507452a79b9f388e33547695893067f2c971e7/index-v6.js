@@ -731,9 +731,12 @@ function renderRow(root, host, t, r, inNoGroup) {
   row.append(el("span", "sn-kind " + (r.kind === "env" || r.kind === "secret" ? r.kind : ""), r.kind));
   const value = el("div", "sn-value");
   if (r.kind === "env") {
-    if (uiState.showValues && r.valuePreview) {
-      value.textContent = r.valuePreview;
+    if (uiState.showValues && (r.value || r.valuePreview)) {
+      value.textContent = r.value || r.valuePreview;
       value.classList.add("sn-mono");
+    } else if (uiState.showValues) {
+      value.textContent = "…";
+      value.style.color = "var(--muted,#7d8598)";
     } else {
       value.textContent = "••••••••";
       value.style.color = "var(--muted,#7d8598)";
@@ -849,7 +852,18 @@ const page = {
     const reload = el("button", undefined, t.reload);
     const eye = el("button", undefined, uiState.showValues ? t.hideValues : t.showValues);
     eye.title = t.showValues;
-    eye.addEventListener("click", () => {
+    eye.addEventListener("click", async () => {
+      if (!uiState.showValues) {
+        // 首次揭示：拉取 env 明文（operator.admin RPC，secret 物理不可读）
+        try {
+          const values = await host.request("secretsNotes.readEnvValues");
+          for (const r of uiState.secrets) {
+            if (r.kind === "env" && !r.value && values.values?.[r.name]) r.value = values.values[r.name];
+          }
+        } catch {
+          /* 失败时仍切换，值为占位 */
+        }
+      }
       uiState.showValues = !uiState.showValues;
       eye.textContent = uiState.showValues ? t.hideValues : t.showValues;
       renderBoard(container, host, t);

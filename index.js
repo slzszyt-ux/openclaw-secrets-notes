@@ -4,11 +4,60 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { definePluginEntry } from "openclaw/plugin-sdk/plugin-entry";
 
 const PLUGIN_ID = "secrets-notes";
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const GROUP_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+
+// env 值安全读取（operator.admin RPC）：仅当主人面板主动请求时，由网关进程内 readOnly 直读
+// env 条目明文。secret-kind 物理不可读（网关从不返回），任何开关都无法揭示。
+// 与原生密钥页编辑 env 时回显原值的行为同级；用途限定为本面板的值列显隐。
+let cachedEnvDbPath;
+function openStoreDb() {
+  if (cachedEnvDbPath) return new DatabaseSync(cachedEnvDbPath, { readOnly: true });
+  const home = os.homedir();
+  const stateDir = process.env.OPENCLAW_STATE_DIR || path.join(home, ".openclaw");
+  const candidates = [
+    path.join(stateDir, "state", "openclaw.sqlite"),
+    path.join(stateDir, "openclaw.sqlite"),
+    path.join(home, ".openclaw", "state", "openclaw.sqlite"),
+  ];
+  for (const candidate of candidates) {
+    try {
+      if (fs.statSync(candidate).size === 0) continue;
+      const db = new DatabaseSync(candidate, { readOnly: true });
+      const has = db
+        .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='secret_store_entries'")
+        .get();
+      if (has) {
+        cachedEnvDbPath = candidate;
+        return db;
+      }
+      db.close();
+    } catch {}
+  }
+  throw new Error("secret store database not found");
+}
+
+function readEnvValues() {
+  const db = openStoreDb();
+  try {
+    return db
+      .prepare(
+        `SELECT name, value FROM secret_store_entries
+         WHERE scope_kind = 'team' AND kind = 'env' AND deleted_at_ms IS NULL`,
+      )
+      .all()
+      .reduce((map, row) => {
+        map[row.name] = row.value;
+        return map;
+      }, {});
+  } finally {
+    db.close();
+  }
+}
 const MAX_NOTE_CHARS = 2000;
 const MAX_GROUP_NAME_CHARS = 60;
 const MAX_BODY_BYTES = 256 * 1024;
@@ -115,6 +164,17 @@ export default definePluginEntry({
   description: "Secret store notes, groups and full key management panel for the Control UI",
   register(api) {
     api.registerGatewayMethod(
+      "secretsNotes.readEnvValues",
+      async () => {
+        try {
+          return { ok: true, values: readEnvValues() };
+        } catch (error) {
+          return { ok: false, values: {}, error: error.message };
+        }
+      },
+      { scope: "operator.admin" },
+    );
+    api.registerGatewayMethod(
       "secretsNotes.data",
       async () => {
         const data = readData();
@@ -183,7 +243,7 @@ export default definePluginEntry({
       { scope: "operator.admin" },
     );
 
-    api.logger?.info?.(`[${PLUGIN_ID}] gateway methods registered (native bundle UI)`);
+    api.logger?.info?.(`[${PLUGIN_ID}] gateway methods registered (native bundle UI, env read enabled)`);
   },
 });
 
