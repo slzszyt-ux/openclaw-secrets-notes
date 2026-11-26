@@ -18,6 +18,6 @@
     "properties": {}
   },
   "controlUi": {
-    "entry": "dist/control-ui/d50f21109cddabd856ce5c5bbe4eaa0917fd9bfb18479c9bef66a11dc7a010bd/ui-v4.js"
+    "entry": "dist/control-ui/6b58e57271d9d745da325236d7bc8038b664328a9e8210316b68bb0db5a48377/index-v5.js"
   }
 }

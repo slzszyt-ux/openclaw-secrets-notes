@@ -861,9 +861,6 @@ const page = {
     const board = el("div", "sn-board");
     container.append(title, bar, board);
 
-    uiState.root = container;
-    uiState.refresh = refresh;
-
     const refresh = async () => {
       board.textContent = "";
       board.append(el("div", "sn-empty", t.loading));
