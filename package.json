@@ -1,6 +1,6 @@
 {
   "name": "openclaw-secrets-notes",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "OpenClaw Control UI 密钥管理面板：条目备注、分组、增删改与批量导入，深浅主题自动跟随",
   "type": "module",
   "license": "MIT",
@@ -9,6 +9,7 @@
     "ui/",
     "dist/",
     "assets/icon.png",
+    "docs/screenshot-light.png",
     "openclaw.plugin.json",
     "README.md"
   ],

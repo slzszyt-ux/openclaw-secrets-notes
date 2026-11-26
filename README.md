@@ -1,6 +1,10 @@
 # Secrets Notes（密钥备注）— OpenClaw Control UI 密钥管理面板
 
+![Screenshot](docs/screenshot-light.png)
+
 为 OpenClaw 密钥库（Secret Store）提供完整的可视化管理面板：条目备注、分组、增删改、批量导入，深浅主题自动跟随 OpenClaw 界面。
+
+> English: a full management panel for the OpenClaw secret store — notes, groups, add/edit/delete, bulk import, with automatic light/dark theme following the Control UI.
 
 ## 安装
 
