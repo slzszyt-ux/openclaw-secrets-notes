@@ -821,6 +821,18 @@ const page = {
   mount(container, context) {
     const host = context.host;
     const t = I18N[host.locale?.startsWith("zh") ? "zh" : "en"] ?? I18N.en;
+    // mount 时先初始化全局状态：后续构建 UI（如眼睛按钮读 uiState.showValues）依赖它
+    uiState = {
+      root: container,
+      secrets: [],
+      notesMeta: {},
+      groups: [],
+      query: "",
+      missOnly: false,
+      showValues: false,
+      selected: new Set(),
+      refresh: null,
+    };
     container.classList.add("sn-root");
     container.style.padding = "8px 12px 40px";
 
@@ -849,17 +861,8 @@ const page = {
     const board = el("div", "sn-board");
     container.append(title, bar, board);
 
-    uiState = {
-      root: container,
-      secrets: [],
-      notesMeta: {},
-      groups: [],
-      query: "",
-      missOnly: false,
-      showValues: false,
-      selected: new Set(),
-      refresh: null,
-    };
+    uiState.root = container;
+    uiState.refresh = refresh;
 
     const refresh = async () => {
       board.textContent = "";
