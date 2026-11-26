@@ -53,6 +53,9 @@ const I18N = {
     required: "名称和值为必填",
     badName: "名称只能用 A-Z、0-9、下划线，且以字母开头",
     bulkHint: "每行一条：NAME=VALUE",
+    bulkMove: "批量移入",
+    bulkMoveHint: "每行一个密钥名称，全部移入该分组",
+    bulkMoved: (n) => `已移入 ${n} 条`,
     bulkCount: (n) => `已导入 ${n} 条`,
     orphan: "store 已无此条目",
     collapse: "折叠/展开",
@@ -100,6 +103,9 @@ const I18N = {
     required: "Name and value are required",
     badName: "Name must be A-Z, 0-9, underscore, starting with a letter",
     bulkHint: "One per line: NAME=VALUE",
+    bulkMove: "Bulk move",
+    bulkMoveHint: "One secret name per line; all will join this group",
+    bulkMoved: (n) => `Moved ${n} entries`,
     bulkCount: (n) => `Imported ${n} entries`,
     orphan: "no longer in store",
     collapse: "Collapse/expand",
@@ -204,6 +210,38 @@ function noteDialog(host, t, row, onClose) {
   });
 }
 
+function mkKindPicker(host, t, current) {
+  let saved = "env";
+  try {
+    saved = host.recoveryStorage?.getItem("accessKind") || current || "env";
+  } catch {}
+  if (saved !== "secret" && saved !== "env") saved = "env";
+  const wrap = el("div");
+  wrap.style.cssText = "display:flex;gap:16px;flex-wrap:wrap";
+  let value = saved;
+  for (const [kindValue, label] of [
+    ["env", t.kindEnv],
+    ["secret", t.kindSecret],
+  ]) {
+    const labelEl = el("label", "sn-chk");
+    const radio = el("input");
+    radio.type = "radio";
+    radio.name = "sn-kind";
+    radio.value = kindValue;
+    radio.checked = value === kindValue;
+    radio.addEventListener("change", () => {
+      if (!radio.checked) return;
+      value = kindValue;
+      try {
+        host.recoveryStorage?.setItem("accessKind", kindValue);
+      } catch {}
+    });
+    labelEl.append(radio, el("span", undefined, label));
+    wrap.append(labelEl);
+  }
+  return { container: wrap, getValue: () => value };
+}
+
 function entryDialog(host, t, existing, groups, onClose) {
   renderDialog(host, t, (box, close) => {
     box.append(el("h3", undefined, existing ? `${t.editValue} — ${existing.name}` : t.add));
@@ -236,17 +274,15 @@ function entryDialog(host, t, existing, groups, onClose) {
       valueInput.placeholder = existing.valuePreview;
     }
     mkField(t.value, valueInput);
-    const kindSelect = el("select");
-    for (const [value, label] of [
-      ["secret", t.kindSecret],
-      ["env", t.kindEnv],
-    ]) {
-      const opt = el("option", undefined, label);
-      opt.value = value;
-      kindSelect.append(opt);
+    const kindPicker = mkKindPicker(host, t, existing ? existing.kind : "env");
+    if (existing) {
+      // 编辑已有条目：保留其当前 kind（切换会破坏值语义），本次保存不改 kind
+      kindPicker.container.querySelectorAll("input").forEach((i) => {
+        i.checked = i.value === existing.kind;
+        i.disabled = true;
+      });
     }
-    if (existing) kindSelect.value = existing.kind;
-    mkField(t.kind, kindSelect);
+    mkField(t.kind, kindPicker.container);
     const hostsInput = el("textarea");
     hostsInput.rows = 2;
     hostsInput.placeholder = "api.example.com";
@@ -272,7 +308,7 @@ function entryDialog(host, t, existing, groups, onClose) {
     save.addEventListener("click", async () => {
       const name = nameInput.value.trim();
       const value = valueInput.value;
-      const kind = kindSelect.value;
+      const kind = existing ? existing.kind : kindPicker.getValue();
       if (!existing) {
         if (!name || !value) {
           err(t.required);
@@ -320,17 +356,9 @@ function bulkDialog(host, t, groups, onClose) {
     ta.style.fontFamily = "var(--mono,monospace)";
     field.append(ta);
     box.append(field);
-    const kindSelect = el("select");
-    for (const [value, label] of [
-      ["secret", t.kindSecret],
-      ["env", t.kindEnv],
-    ]) {
-      const opt = el("option", undefined, label);
-      opt.value = value;
-      kindSelect.append(opt);
-    }
+    const kindPicker = mkKindPicker(host, t, "env");
     const kf = el("label", "sn-field");
-    kf.append(el("span", undefined, t.kind), kindSelect);
+    kf.append(el("span", undefined, t.kind), kindPicker.container);
     box.append(kf);
     const formError = el("div");
     formError.style.color = "var(--danger,#ff6b6b)";
@@ -363,7 +391,7 @@ function bulkDialog(host, t, groups, onClose) {
       let imported = 0;
       for (const item of parsed) {
         try {
-          await host.request("secrets.store.set", { name: item.name, value: item.value, kind: kindSelect.value });
+          await host.request("secrets.store.set", { name: item.name, value: item.value, kind: kindPicker.getValue() });
           imported += 1;
         } catch {
           /* keep going; report the count */
@@ -413,7 +441,15 @@ function groupsDialog(host, t, onClose) {
           await host.request("secretsNotes.write", { op: "group.remove", id: g.id });
           await reload();
         });
-        row.append(save, del);
+        const bulk = el("button", undefined, t.bulkMove);
+        bulk.addEventListener("click", () =>
+          bulkMoveDialog(host, t, g, (moved) => {
+            if (typeof moved === "number") showToast(uiState.root, t, t.bulkMoved(moved));
+            reload();
+            uiState.refresh?.();
+          }),
+        );
+        row.append(save, bulk, del);
         list.append(row);
       }
       if (!groups.length) list.append(el("div", "sn-empty", "—"));
@@ -443,7 +479,49 @@ function groupsDialog(host, t, onClose) {
   });
 }
 
-function moveMenu(host, t, row, groups) {
+function bulkMoveDialog(host, t, group, onClose) {
+  renderDialog(host, t, (box, close) => {
+    box.append(el("h3", undefined, `${t.bulkMove} — ${group.name}`));
+    const field = el("label", "sn-field");
+    field.append(el("span", undefined, t.bulkMoveHint));
+    const ta = el("textarea");
+    ta.rows = 8;
+    ta.style.fontFamily = "var(--mono,monospace)";
+    field.append(ta);
+    box.append(field);
+    const formError = el("div");
+    formError.style.color = "var(--danger,#ff6b6b)";
+    formError.style.fontSize = "12px";
+    formError.style.minHeight = "14px";
+    box.append(formError);
+    const actions = el("div", "sn-dialog-actions");
+    const cancel = el("button", undefined, t.cancel);
+    cancel.addEventListener("click", () => {
+      close();
+      onClose?.();
+    });
+    const save = el("button", "sn-primary", t.save);
+    save.addEventListener("click", async () => {
+      let moved = 0;
+      for (const line of ta.value.split("\n")) {
+        const name = line.trim();
+        if (!NAME_RE.test(name)) continue;
+        await host.request("secretsNotes.write", { op: "entry.group", name, group: group.id });
+        moved += 1;
+      }
+      if (!moved) {
+        formError.textContent = t.bulkMoveHint;
+        return;
+      }
+      close();
+      onClose?.(moved);
+    });
+    actions.append(cancel, save);
+    box.append(actions);
+  });
+}
+
+function moveMenu(host, t, row, groups, onClose) {
   renderDialog(host, t, (box, close) => {
     box.append(el("h3", undefined, `${t.moveTo} — ${row.name}`));
     const mk = (label, group) => {
@@ -526,7 +604,7 @@ function renderBoard(root, host, t) {
   let shown = 0;
   for (const g of orderedGroups) {
     const bucket = buckets.get(g.id) ?? [];
-    if (!bucket.length) continue;
+    if (!bucket.length && g.id !== "") continue;
     shown += bucket.length;
     if (g.id) {
       const head = el("div", "sn-group");
