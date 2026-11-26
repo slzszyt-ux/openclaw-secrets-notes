@@ -1,7 +1,7 @@
 {
   "id": "secrets-notes",
-  "name": "Secrets Notes",
-  "description": "Secret store entry notes board: view and edit per-entry notes in the Control UI (sidecar storage, no store schema changes)",
+  "name": "密钥备注",
+  "description": "OpenClaw Control UI 密钥管理面板：条目备注、分组、增删改与批量导入，深浅主题自动跟随",
   "categories": [
     "productivity"
   ],
@@ -18,6 +18,6 @@
     "properties": {}
   },
   "controlUi": {
-    "entry": "dist/control-ui/4f2e8ddbf724ee29dbd33b27ef9dbba7f34a81cf1778128b1048b2c15941fd99/index.js"
+    "entry": "dist/control-ui/8037e834f2d403dad154876bd2b3492e5e581bdcae876a55858498162677b855/index.js"
   }
 }

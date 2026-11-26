@@ -1,7 +1,7 @@
 {
   "name": "openclaw-secrets-notes",
-  "version": "0.1.0",
-  "description": "Secret store notes, groups and full key management panel for the OpenClaw Control UI",
+  "version": "0.1.1",
+  "description": "OpenClaw Control UI 密钥管理面板：条目备注、分组、增删改与批量导入，深浅主题自动跟随",
   "type": "module",
   "license": "MIT",
   "files": [

@@ -360,6 +360,18 @@ function bulkDialog(host, t, groups, onClose) {
     const kf = el("label", "sn-field");
     kf.append(el("span", undefined, t.kind), kindPicker.container);
     box.append(kf);
+    const groupSelect = el("select");
+    const none = el("option", undefined, t.noGroup);
+    none.value = "";
+    groupSelect.append(none);
+    for (const g of uiState.groups) {
+      const opt = el("option", undefined, g.name);
+      opt.value = g.id;
+      groupSelect.append(opt);
+    }
+    const gf = el("label", "sn-field");
+    gf.append(el("span", undefined, t.group), groupSelect);
+    box.append(gf);
     const formError = el("div");
     formError.style.color = "var(--danger,#ff6b6b)";
     formError.style.fontSize = "12px";
@@ -392,6 +404,9 @@ function bulkDialog(host, t, groups, onClose) {
       for (const item of parsed) {
         try {
           await host.request("secrets.store.set", { name: item.name, value: item.value, kind: kindPicker.getValue() });
+          if (groupSelect.value) {
+            await host.request("secretsNotes.write", { op: "entry.group", name: item.name, group: groupSelect.value });
+          }
           imported += 1;
         } catch {
           /* keep going; report the count */
