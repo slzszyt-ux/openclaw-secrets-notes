@@ -1,0 +1,33 @@
+{
+  "name": "openclaw-secrets-notes",
+  "version": "0.1.0",
+  "description": "Secret store notes, groups and full key management panel for the OpenClaw Control UI",
+  "type": "module",
+  "license": "MIT",
+  "files": [
+    "index.js",
+    "ui/",
+    "dist/",
+    "assets/icon.png",
+    "openclaw.plugin.json",
+    "README.md"
+  ],
+  "peerDependencies": {
+    "openclaw": ">=2026.11.0"
+  },
+  "peerDependenciesMeta": {
+    "openclaw": {
+      "optional": true
+    }
+  },
+  "openclaw": {
+    "extensions": [
+      "./index.js"
+    ],
+    "controlUi": "./ui/index.js",
+    "compat": {
+      "pluginApi": ">=2026.11.0",
+      "minGatewayVersion": "2026.11.0"
+    }
+  }
+}

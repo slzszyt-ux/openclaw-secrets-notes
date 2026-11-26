@@ -1,0 +1,23 @@
+{
+  "id": "secrets-notes",
+  "name": "Secrets Notes",
+  "description": "Secret store entry notes board: view and edit per-entry notes in the Control UI (sidecar storage, no store schema changes)",
+  "categories": [
+    "productivity"
+  ],
+  "uiCapabilities": [
+    "page",
+    "navigation"
+  ],
+  "activation": {
+    "onStartup": true
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {}
+  },
+  "controlUi": {
+    "entry": "dist/control-ui/ff97f7e2e76b7d8fbb2a3d0e3e202da72a11338f06c55dbd0b9528e2787f537c/index.js"
+  }
+}
