@@ -56,6 +56,10 @@ const I18N = {
     bulkMove: "批量移入",
     bulkMoveHint: "每行一个密钥名称，全部移入该分组",
     bulkMoved: (n) => `已移入 ${n} 条`,
+    selectedCount: (n) => `已选 ${n} 条，移到分组：`,
+    bulkApply: "应用",
+    clearSelection: "取消选择",
+    selectAll: "全选本视图",
     bulkCount: (n) => `已导入 ${n} 条`,
     orphan: "store 已无此条目",
     collapse: "折叠/展开",
@@ -106,6 +110,10 @@ const I18N = {
     bulkMove: "Bulk move",
     bulkMoveHint: "One secret name per line; all will join this group",
     bulkMoved: (n) => `Moved ${n} entries`,
+    selectedCount: (n) => `${n} selected, move to group:`,
+    bulkApply: "Apply",
+    clearSelection: "Clear",
+    selectAll: "Select all shown",
     bulkCount: (n) => `Imported ${n} entries`,
     orphan: "no longer in store",
     collapse: "Collapse/expand",
@@ -125,7 +133,10 @@ const CSS = `
 .sn-root button.sn-danger{background:var(--danger,#b42318);border-color:var(--danger,#b42318);color:#fff}
 .sn-root label.sn-chk{color:var(--muted,#9aa3b5);user-select:none;display:flex;gap:4px;align-items:center}
 .sn-root .sn-count{color:var(--muted,#8b93a7);font-size:12px}
-.sn-root .sn-row{display:grid;grid-template-columns:10px minmax(160px,240px) 52px 1fr auto;gap:10px;align-items:center;padding:8px 12px;border-radius:var(--radius,10px);background:var(--card,#141822);border:1px solid var(--border,#202636);margin-bottom:6px}
+.sn-root .sn-row{display:grid;grid-template-columns:18px 10px minmax(150px,220px) 52px 1fr auto;gap:8px;align-items:center;padding:8px 12px;border-radius:var(--radius,10px);background:var(--card,#141822);border:1px solid var(--border,#202636);margin-bottom:6px}
+.sn-root .sn-row.sn-selected{border-color:var(--primary,#1d4ed8);background:color-mix(in srgb,var(--primary,#1d4ed8) 8%,var(--card,#141822))}
+.sn-root .sn-bulkbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 12px;border-radius:var(--radius,10px);background:var(--bg-elevated,#171a23);border:1px solid var(--primary,#1d4ed8);margin-bottom:10px}
+.sn-root .sn-bulkbar select{max-width:200px}
 .sn-root .sn-row.sn-hasnote{border-color:var(--ok,#274156)}
 .sn-root .sn-dot{width:8px;height:8px;border-radius:50%;background:var(--muted,#4a5468)}
 .sn-root .sn-row.sn-hasnote .sn-dot{background:var(--ok,#3fb27f)}
@@ -609,6 +620,54 @@ function renderBoard(root, host, t) {
     if (!needle) return true;
     return (r.name + " " + r.note).toLowerCase().includes(needle);
   });
+  // 批量选择条：有选中时插入在顶部（仅当未分组/筛选后可见行中包含选中项时保留，避免幽灵选中）
+  for (const name of [...uiState.selected]) {
+    if (!rows.some((r) => r.name === name)) uiState.selected.delete(name);
+  }
+  const bulkbar = el("div", "sn-bulkbar");
+  if (uiState.selected.size) {
+    bulkbar.append(el("span", undefined, t.selectedCount(uiState.selected.size)));
+    const gs = el("select");
+    const none = el("option", undefined, t.noGroup);
+    none.value = "";
+    gs.append(none);
+    for (const g of uiState.groups) {
+      const opt = el("option", undefined, g.name);
+      opt.value = g.id;
+      gs.append(opt);
+    }
+    bulkbar.append(gs);
+    const apply = el("button", "sn-primary", t.bulkApply);
+    apply.addEventListener("click", async () => {
+      let done = 0;
+      for (const name of uiState.selected) {
+        await host.request("secretsNotes.write", { op: "entry.group", name, group: gs.value });
+        done += 1;
+      }
+      uiState.selected.clear();
+      showToast(root, t, t.bulkMoved(done));
+      uiState.refresh?.();
+    });
+    bulkbar.append(apply);
+    const clearSel = el("button", undefined, t.clearSelection);
+    clearSel.addEventListener("click", () => {
+      uiState.selected.clear();
+      renderBoard(root, host, t);
+    });
+    bulkbar.append(clearSel);
+    board.append(bulkbar);
+  } else if (rows.length) {
+    const selAll = el("label", "sn-chk");
+    const all = el("input");
+    all.type = "checkbox";
+    all.addEventListener("change", () => {
+      if (all.checked) for (const r of rows) uiState.selected.add(r.name);
+      else uiState.selected.clear();
+      renderBoard(root, host, t);
+    });
+    selAll.append(all, el("span", undefined, t.selectAll));
+    board.append(selAll);
+  }
   const groupsOf = (r) => r.group || "";
   const orderedGroups = [
     ...uiState.groups.map((g) => ({ id: g.id, name: g.name, collapsed: g.collapsed === true })),
@@ -649,6 +708,15 @@ function renderBoard(root, host, t) {
 
 function renderRow(root, host, t, r, inNoGroup) {
   const row = el("div", "sn-row" + (r.note ? " sn-hasnote" : "") + (r.dangling ? " sn-dangling" : ""));
+  const chk = el("input");
+  chk.type = "checkbox";
+  chk.checked = uiState.selected.has(r.name);
+  chk.addEventListener("change", () => {
+    if (chk.checked) uiState.selected.add(r.name);
+    else uiState.selected.delete(r.name);
+    renderBoard(root, host, t);
+  });
+  row.append(chk);
   row.append(el("span", "sn-dot"));
   const name = el("div", "sn-mono", r.name);
   if (r.dangling) name.append(el("span", undefined, ` (${t.orphan})`));
@@ -760,6 +828,7 @@ const page = {
       groups: [],
       query: "",
       missOnly: false,
+      selected: new Set(),
       refresh: null,
     };
 
