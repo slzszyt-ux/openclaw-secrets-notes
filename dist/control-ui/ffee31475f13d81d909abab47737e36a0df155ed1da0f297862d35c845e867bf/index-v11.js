@@ -140,6 +140,8 @@ const I18N = {
 const CSS = `
 .sn-root{color:var(--text,#e6e8ee);font:14px/1.5 var(--font-body,ui-sans-serif,system-ui,"PingFang SC","Microsoft YaHei",sans-serif);padding:0 0 40px}
 .sn-root .sn-sticky{position:sticky;top:0;z-index:20;background:var(--bg,#0f1117);padding:8px 0 10px;margin:0 0 10px;border-bottom:1px solid var(--border,#2c3140)}
+.sn-root .sn-sticky .sn-bulkbar{margin-top:10px}
+.sn-root .sn-sticky > label.sn-chk{margin-top:10px}
 .sn-root .sn-title{font-size:18px;font-weight:600;color:var(--text-strong,#fff);margin:0 0 8px}
 .sn-root .sn-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .sn-root input[type=search],.sn-root input[type=text],.sn-root textarea,.sn-root select{background:var(--bg-elevated,#171a23);color:var(--text,#e6e8ee);border:1px solid var(--border,#2c3140);border-radius:var(--radius,8px);padding:6px 10px;font:inherit}
@@ -626,9 +628,22 @@ function isRevealed(r) {
   return r.kind === "env" && uiState.revealed.has(r.name);
 }
 
+/** 分组折叠/展开：只切换行的 display，不重新拉数据、不重绘整页（避免闪烁） */
+function toggleGroupRows(groupId, wasCollapsed, bucket) {
+  const root = document.querySelector(".sn-board");
+  if (!root) return;
+  const show = wasCollapsed;
+  for (const r of bucket) {
+    const row = root.querySelector(`.sn-row[data-sn-name="${CSS.escape(r.name)}"]`);
+    if (row) row.style.display = show ? "" : "none";
+  }
+}
+
 function renderBoard(root, host, t) {
   const board = root.querySelector(".sn-board");
   board.textContent = "";
+  // 批量条/全选挂在吸顶区，重绘前先清掉旧的，避免叠加
+  root.querySelector(".sn-sticky")?.querySelectorAll(".sn-bulkbar, label.sn-chk").forEach((n) => n.remove());
   const needle = uiState.query.trim().toLowerCase();
   const rows = uiState.secrets.filter((r) => {
     if (uiState.missOnly && r.note) return false;
@@ -670,7 +685,9 @@ function renderBoard(root, host, t) {
       renderBoard(root, host, t);
     });
     bulkbar.append(clearSel);
-    board.append(bulkbar);
+    // 批量条挂在 sticky 吸顶区，选中后往下滚动也能操作
+    const sticky = root.querySelector(".sn-sticky");
+    (sticky || board).append(bulkbar);
   } else if (rows.length) {
     const selAll = el("label", "sn-chk");
     const all = el("input");
@@ -681,12 +698,13 @@ function renderBoard(root, host, t) {
       renderBoard(root, host, t);
     });
     selAll.append(all, el("span", undefined, t.selectAll));
-    board.append(selAll);
+    // 全选也放吸顶区
+    (root.querySelector(".sn-sticky") || board).append(selAll);
   }
   const groupsOf = (r) => r.group || "";
   const orderedGroups = [
     ...uiState.groups.map((g) => ({ id: g.id, name: g.name, collapsed: g.collapsed === true })),
-    { id: "", name: t.noGroup, collapsed: false },
+    { id: "", name: t.noGroup, collapsed: uiState.noGroupCollapsed === true },
   ];
   const buckets = new Map(orderedGroups.map((g) => [g.id, []]));
   for (const r of rows) buckets.get(groupsOf(r))?.push(r);
@@ -696,22 +714,33 @@ function renderBoard(root, host, t) {
     // 分组无论是否有条目都渲染：新建的空分组必须可见，主人才能把条目移进去
     shown += bucket.length;
     const head = el("div", "sn-group");
-    if (g.id) {
-      head.append(
-        el("span", "sn-caret", g.collapsed ? "▸" : "▾"),
-        el("span", "sn-gname", g.name),
-        el("span", "sn-gcount", String(bucket.length)),
-      );
-      head.addEventListener("click", async () => {
-        await host.request("secretsNotes.write", { op: "group.setCollapsed", id: g.id, collapsed: !g.collapsed });
-        uiState.refresh?.();
-      });
-    } else {
-      head.append(el("span", "sn-caret", "▾"), el("span", "sn-gname", g.name), el("span", "sn-gcount", String(bucket.length)));
-    }
+    head.append(
+      el("span", "sn-caret", g.collapsed ? "▸" : "▾"),
+      el("span", "sn-gname", g.name),
+      el("span", "sn-gcount", String(bucket.length)),
+    );
+    // 折叠/展开只做本地显隐，不重新拉数据、不重绘整页（避免闪烁）
+    head.addEventListener("click", () => {
+      if (g.id === "") {
+        // 未分组：只存内存，不持久化
+        uiState.noGroupCollapsed = !uiState.noGroupCollapsed;
+        toggleGroupRows(g.id, g.collapsed, bucket);
+      } else {
+        toggleGroupRows(g.id, g.collapsed, bucket);
+        // 折叠状态后台落盘，不阻塞 UI
+        host.request("secretsNotes.write", { op: "group.setCollapsed", id: g.id, collapsed: !g.collapsed }).catch(() => {});
+      }
+      g.collapsed = !g.collapsed;
+      head.querySelector(".sn-caret").textContent = g.collapsed ? "▸" : "▾";
+    });
     board.append(head);
-    if (g.id && g.collapsed) continue;
-    for (const r of bucket) board.append(renderRow(root, host, t, r));
+    for (const r of bucket) {
+      const row = renderRow(root, host, t, r);
+      row.dataset.snGroup = g.id;
+      row.dataset.snName = r.name;
+      if (g.collapsed) row.style.display = "none";
+      board.append(row);
+    }
   }
   // 有分组时分组标题本身就是内容，不再额外显示空提示
   const renderedHeads = orderedGroups.filter((g) => g.id !== "" || buckets.get("")?.length).length;
@@ -923,6 +952,7 @@ const page = {
       selected: new Set(),
       revealed: new Set(),
       allRevealed: false,
+      noGroupCollapsed: false,
       drafts: new Map(),
       refresh: null,
     };
