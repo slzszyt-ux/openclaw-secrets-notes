@@ -10,6 +10,8 @@ const PLUGIN_ID = "secrets-notes";
 // 官方密钥名称规则（gateway-protocol SecretStoreNameSchema），与 UI 侧保持一致
 const NAME_RE = /^[A-Z][A-Z0-9_]{0,127}$/;
 const GROUP_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+const MAX_NOTE_CHARS = 2000;
+const MAX_GROUP_NAME_CHARS = 60;
 
 const MAX_BODY_BYTES = 256 * 1024;
 
