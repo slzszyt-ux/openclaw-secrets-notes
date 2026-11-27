@@ -72,12 +72,12 @@ function normalizeData(parsed) {
 
 function readData() {
   const file = dataFilePath();
-  try {
+  // 新文件已存在：只读，永不回退迁移。读取失败就报错，绝不能拿旧数据覆盖——
+  // 否则一次瞬时读失败就会用昨天的 v1 内容冲掉现有全部备注与分组。
+  if (fs.existsSync(file)) {
     return normalizeData(JSON.parse(fs.readFileSync(file, "utf8")));
-  } catch {
-    /* fall through to legacy migration */
   }
-  // 一次性迁移：v1 备注文件（仅 entries.note）→ v2 数据文件；旧文件保留不动。
+  // 一次性迁移：仅在 v2 文件尚不存在时执行（v1 备注文件 → v2 数据文件；旧文件保留不动）。
   try {
     const legacy = JSON.parse(fs.readFileSync(legacyFilePath(), "utf8"));
     const migrated = emptyData();
