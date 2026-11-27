@@ -288,8 +288,8 @@ function entryDialog(host, t, existing, groups, onClose) {
     mkField(t.name, nameInput);
     const valueInput = el("textarea");
     valueInput.rows = 3;
-    if (existing && existing.kind === "env" && (existing.value || existing.valuePreview)) {
-      valueInput.placeholder = existing.value || existing.valuePreview;
+    if (existing && existing.kind === "env" && existing.value) {
+      valueInput.placeholder = existing.value;
     }
     mkField(t.value, valueInput);
     const kindPicker = mkKindPicker(host, t, existing ? existing.kind : "env");
@@ -571,20 +571,18 @@ function groupsDialog(host, t, onClose) {
 }
 
 async function loadAll(host) {
-  const [store, notes, previews] = await Promise.all([
+  const [store, notes] = await Promise.all([
     host.request("secrets.store.list"),
     host.request("secretsNotes.data").catch(() => ({ entries: {}, groups: [] })),
-    // 隐藏模式用的脱敏预览（首尾各 4 位）；完整值仍只在点眼睛时才请求
-    host.request("secretsNotes.readEnvPreviews").catch(() => ({ previews: {} })),
   ]);
-  const previewMap = previews?.previews ?? {};
+  // env 条目的值由官方 list 响应直接携带（协议字段 value，官方注释：intentionally visible）
   const storeRows = (store.entries ?? []).map((e) => ({
     name: e.name,
     kind: e.kind,
     updatedBy: e.updatedBy || "",
     createdAt: fmtDate(e.createdAtMs),
     updatedAt: fmtDate(e.updatedAtMs),
-    valuePreview: previewMap[e.name] ?? "",
+    value: typeof e.value === "string" ? e.value : "",
   }));
   const byName = new Map(storeRows.map((r) => [r.name, r]));
   const rows = storeRows.map((r) => {
@@ -599,19 +597,13 @@ async function loadAll(host) {
         updatedBy: "",
         createdAt: "",
         updatedAt: "",
-        valuePreview: "",
+        value: "",
         note: meta.note || "",
         group: meta.group || "",
         noteUpdatedAt: meta.updated_at || "",
         dangling: true,
       });
     }
-  }
-  // 已拉取的 env 明文跨刷新保留，避免每次重绘都要重新请求
-  const previousValues = new Map((uiState.secrets ?? []).map((r) => [r.name, r.value]));
-  for (const r of rows) {
-    const v = previousValues.get(r.name);
-    if (v !== undefined) r.value = v;
   }
   uiState.secrets = rows;
   uiState.notesMeta = notes.entries;
@@ -622,17 +614,11 @@ async function loadAll(host) {
   for (const name of [...uiState.revealed]) if (!names.has(name)) uiState.revealed.delete(name);
 }
 
-async function ensureEnvValues(host) {
-  const missing = uiState.secrets.some((r) => r.kind === "env" && r.value === undefined);
-  if (!missing) return;
-  try {
-    const res = await host.request("secretsNotes.readEnvValues");
-    for (const r of uiState.secrets) {
-      if (r.kind === "env" && r.value === undefined) r.value = res?.values?.[r.name] ?? "";
-    }
-  } catch {
-    for (const r of uiState.secrets) if (r.kind === "env" && r.value === undefined) r.value = "";
-  }
+/** 隐藏模式下的脱敏显示：首尾各留 4 位，中间用 • 代替；短值只留首 2 位。 */
+function maskValue(value) {
+  const s = String(value ?? "");
+  if (s.length <= 8) return s.length <= 2 ? "••••" : s.slice(0, 2) + "•".repeat(Math.max(4, s.length - 2));
+  return s.slice(0, 4) + "•".repeat(Math.min(12, s.length - 8)) + s.slice(-4);
 }
 
 /** 当前行是否揭示：以 revealed 集合为准（逐条眼睛与全局开关共用同一状态）。 */
@@ -772,7 +758,7 @@ function renderRow(root, host, t, r) {
   const value = el("div", "sn-value");
   const revealed = isRevealed(r);
   if (r.kind === "env") {
-    const text = revealed ? r.value || r.valuePreview || "…" : r.valuePreview || "••••••••";
+    const text = revealed ? r.value || "…" : maskValue(r.value);
     value.textContent = text;
     value.title = revealed ? text : "";
     value.style.color = revealed ? "" : "var(--muted,#7d8598)";
@@ -794,7 +780,6 @@ function renderRow(root, host, t, r) {
     if (revealed) {
       uiState.revealed.delete(r.name);
     } else {
-      await ensureEnvValues(host);
       uiState.revealed.add(r.name);
     }
     uiState.allRevealed = envCount() > 0 && uiState.revealed.size === envCount();
@@ -960,7 +945,6 @@ const page = {
       if (uiState.allRevealed) {
         uiState.revealed.clear();
       } else {
-        await ensureEnvValues(host);
         for (const r of uiState.secrets) if (r.kind === "env") uiState.revealed.add(r.name);
       }
       syncGlobalEye(container, t);

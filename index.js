@@ -4,7 +4,6 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { definePluginEntry } from "openclaw/plugin-sdk/plugin-entry";
 
 const PLUGIN_ID = "secrets-notes";
@@ -12,69 +11,6 @@ const PLUGIN_ID = "secrets-notes";
 const NAME_RE = /^[A-Z][A-Z0-9_]{0,127}$/;
 const GROUP_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
-// env 值安全读取（operator.admin RPC）：仅当主人面板主动请求时，由网关进程内 readOnly 直读
-// env 条目明文。secret-kind 物理不可读（网关从不返回），任何开关都无法揭示。
-// 与原生密钥页编辑 env 时回显原值的行为同级；用途限定为本面板的值列显隐。
-let cachedEnvDbPath;
-function openStoreDb() {
-  if (cachedEnvDbPath) return new DatabaseSync(cachedEnvDbPath, { readOnly: true });
-  const home = os.homedir();
-  const stateDir = process.env.OPENCLAW_STATE_DIR || path.join(home, ".openclaw");
-  const candidates = [
-    path.join(stateDir, "state", "openclaw.sqlite"),
-    path.join(stateDir, "openclaw.sqlite"),
-    path.join(home, ".openclaw", "state", "openclaw.sqlite"),
-  ];
-  for (const candidate of candidates) {
-    try {
-      if (fs.statSync(candidate).size === 0) continue;
-      const db = new DatabaseSync(candidate, { readOnly: true });
-      const has = db
-        .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='secret_store_entries'")
-        .get();
-      if (has) {
-        cachedEnvDbPath = candidate;
-        return db;
-      }
-      db.close();
-    } catch {}
-  }
-  throw new Error("secret store database not found");
-}
-
-function readEnvValues() {
-  const db = openStoreDb();
-  try {
-    return db
-      .prepare(
-        `SELECT name, value FROM secret_store_entries
-         WHERE scope_kind = 'team' AND kind = 'env' AND deleted_at_ms IS NULL`,
-      )
-      .all()
-      .reduce((map, row) => {
-        map[row.name] = row.value;
-        return map;
-      }, {});
-  } finally {
-    db.close();
-  }
-}
-
-/** 隐藏模式下的脱敏预览：首尾各留 4 位，中间用 • 代替；短值只留首 2 位。浏览器在未揭示时只拿到这个。 */
-function maskValue(value) {
-  const s = String(value ?? "");
-  if (s.length <= 8) return s.length <= 2 ? "••••" : s.slice(0, 2) + "•".repeat(Math.max(4, s.length - 2));
-  return s.slice(0, 4) + "•".repeat(Math.min(12, Math.max(4, s.length - 8))) + s.slice(-4);
-}
-
-function readEnvPreviews() {
-  const values = readEnvValues();
-  const out = {};
-  for (const [name, value] of Object.entries(values)) out[name] = maskValue(value);
-  return out;
-}
-const MAX_NOTE_CHARS = 2000;
-const MAX_GROUP_NAME_CHARS = 60;
 const MAX_BODY_BYTES = 256 * 1024;
 
 function stateDir() {
@@ -167,39 +103,11 @@ function writeData(data) {
   fs.renameSync(tmp, file);
 }
 
-function jsonOf(res, status, payload) {
-  res.statusCode = status;
-  res.setHeader("Content-Type", "application/json; charset=utf-8");
-  res.end(JSON.stringify(payload));
-}
-
 export default definePluginEntry({
   id: PLUGIN_ID,
   name: "Secrets Notes",
   description: "Secret store notes, groups and full key management panel for the Control UI",
   register(api) {
-    api.registerGatewayMethod(
-      "secretsNotes.readEnvPreviews",
-      async () => {
-        try {
-          return { ok: true, previews: readEnvPreviews() };
-        } catch (error) {
-          return { ok: false, previews: {}, error: error.message };
-        }
-      },
-      { scope: "operator.read" },
-    );
-    api.registerGatewayMethod(
-      "secretsNotes.readEnvValues",
-      async () => {
-        try {
-          return { ok: true, values: readEnvValues() };
-        } catch (error) {
-          return { ok: false, values: {}, error: error.message };
-        }
-      },
-      { scope: "operator.admin" },
-    );
     api.registerGatewayMethod(
       "secretsNotes.data",
       async () => {
