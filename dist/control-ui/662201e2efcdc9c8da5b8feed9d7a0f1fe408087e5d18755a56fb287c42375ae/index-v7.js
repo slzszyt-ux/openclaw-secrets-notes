@@ -8,7 +8,15 @@ function defineControlUiPlugin(p) {
   return p;
 }
 
-const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+// 官方密钥名称规则（gateway-protocol SecretStoreNameSchema）：大写字母开头，仅大写字母/数字/下划线。
+const NAME_RE = /^[A-Z][A-Z0-9_]{0,127}$/;
+
+/** 输入即规范化：小写转大写，中横线转下划线（与官方规则对齐）。 */
+function normalizeName(raw) {
+  return String(raw ?? "")
+    .toUpperCase()
+    .replace(/-/g, "_");
+}
 
 const I18N = {
   zh: {
@@ -19,8 +27,10 @@ const I18N = {
     count: (total, missing) => `共 ${total} 条，缺备注 ${missing} 条`,
     notePlaceholder: "补个备注：用途 / 消费者 / 出处…",
     save: "保存",
+    saveNotes: (n) => `保存备注（${n}）`,
+    savedAll: (n) => `已保存 ${n} 条备注`,
+    noDrafts: "没有待保存的备注",
     saved: "已保存",
-    cleared: "已清除",
     saveFailed: "保存失败",
     loadFailed: "加载失败",
     loading: "加载中…",
@@ -44,20 +54,19 @@ const I18N = {
     editNote: "编辑",
     newGroup: "新建分组",
     groupName: "分组名称",
-    rename: "重命名",
     removeGroup: "删除分组",
     removeGroupHint: "删除分组不会删除其中的条目",
     moveTo: "移动到分组",
-    savedProtected: "已保存为受保护密钥",
-    savedReadable: "已保存为环境变量",
     required: "名称和值为必填",
-    badName: "名称只能用 A-Z、0-9、下划线，且以字母开头",
+    badName: "名称须以大写字母开头，只能用大写字母、数字和下划线（最长 128 字符）",
     bulkHint: "每行一条：NAME=VALUE",
     bulkMove: "批量移入",
     bulkMoveHint: "每行一个密钥名称，全部移入该分组",
     bulkMoved: (n) => `已移入 ${n} 条`,
-    showValues: "👁 显示值",
-    hideValues: "🙈 隐藏值",
+    showValues: "👁 全部显示",
+    hideValues: "🙈 全部隐藏",
+    revealOne: "显示此值",
+    hideOne: "隐藏此值",
     writeOnly: "write-only 不可读",
     selectedCount: (n) => `已选 ${n} 条，移到分组：`,
     bulkApply: "应用",
@@ -65,8 +74,8 @@ const I18N = {
     selectAll: "全选本视图",
     bulkCount: (n) => `已导入 ${n} 条`,
     orphan: "store 已无此条目",
-    collapse: "折叠/展开",
-    confirm: "确认",
+    unsavedHint: (n) => `还有 ${n} 条备注未保存，确定离开吗？`,
+    hintCtrlEnter: "Ctrl+Enter 保存全部",
   },
   en: {
     title: "Secret Notes",
@@ -76,8 +85,10 @@ const I18N = {
     count: (total, missing) => `${total} entries, ${missing} without notes`,
     notePlaceholder: "Note: purpose / consumer / source…",
     save: "Save",
+    saveNotes: (n) => `Save notes (${n})`,
+    savedAll: (n) => `Saved ${n} notes`,
+    noDrafts: "No notes to save",
     saved: "Saved",
-    cleared: "Cleared",
     saveFailed: "Save failed",
     loadFailed: "Load failed",
     loading: "Loading…",
@@ -101,20 +112,19 @@ const I18N = {
     editNote: "Edit",
     newGroup: "New group",
     groupName: "Group name",
-    rename: "Rename",
     removeGroup: "Delete group",
     removeGroupHint: "Deleting a group keeps its entries",
     moveTo: "Move to group",
-    savedProtected: "Saved as protected secret",
-    savedReadable: "Saved as env var",
     required: "Name and value are required",
-    badName: "Name must be A-Z, 0-9, underscore, starting with a letter",
+    badName: "Name must start with an uppercase letter and use only A-Z, 0-9 and underscore (max 128 chars)",
     bulkHint: "One per line: NAME=VALUE",
     bulkMove: "Bulk move",
     bulkMoveHint: "One secret name per line; all will join this group",
     bulkMoved: (n) => `Moved ${n} entries`,
-    showValues: "👁 Show values",
-    hideValues: "🙈 Hide values",
+    showValues: "👁 Show all",
+    hideValues: "🙈 Hide all",
+    revealOne: "Reveal this value",
+    hideOne: "Hide this value",
     writeOnly: "write-only, never readable",
     selectedCount: (n) => `${n} selected, move to group:`,
     bulkApply: "Apply",
@@ -122,41 +132,47 @@ const I18N = {
     selectAll: "Select all shown",
     bulkCount: (n) => `Imported ${n} entries`,
     orphan: "no longer in store",
-    collapse: "Collapse/expand",
-    confirm: "Confirm",
+    unsavedHint: (n) => `${n} unsaved notes. Leave anyway?`,
+    hintCtrlEnter: "Ctrl+Enter saves all",
   },
 };
 
 const CSS = `
-.sn-root{color:var(--text,#e6e8ee);font:14px/1.5 var(--font-body,ui-sans-serif,system-ui,"PingFang SC","Microsoft YaHei",sans-serif);padding:4px 2px 40px}
-.sn-root .sn-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:10px 0 12px}
-.sn-root .sn-title{font-size:18px;font-weight:600;color:var(--text-strong,#fff);margin:0}
+.sn-root{color:var(--text,#e6e8ee);font:14px/1.5 var(--font-body,ui-sans-serif,system-ui,"PingFang SC","Microsoft YaHei",sans-serif);padding:0 0 40px}
+.sn-root .sn-sticky{position:sticky;top:0;z-index:20;background:var(--bg,#0f1117);padding:8px 0 10px;margin:0 0 10px;border-bottom:1px solid var(--border,#2c3140)}
+.sn-root .sn-title{font-size:18px;font-weight:600;color:var(--text-strong,#fff);margin:0 0 8px}
+.sn-root .sn-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .sn-root input[type=search],.sn-root input[type=text],.sn-root textarea,.sn-root select{background:var(--bg-elevated,#171a23);color:var(--text,#e6e8ee);border:1px solid var(--border,#2c3140);border-radius:var(--radius,8px);padding:6px 10px;font:inherit}
-.sn-root input[type=search]{flex:1;min-width:160px;max-width:340px}
+.sn-root input[type=search]{flex:1;min-width:160px;max-width:320px}
 .sn-root button{padding:5px 12px;border-radius:var(--radius,8px);border:1px solid var(--border,#2c3140);background:var(--bg-elevated,#1b2030);color:var(--text,#dfe3ec);cursor:pointer;font:inherit}
 .sn-root button:hover{filter:brightness(1.15)}
 .sn-root button.sn-primary{background:var(--primary,#1d4ed8);border-color:var(--primary,#1d4ed8);color:var(--primary-foreground,#fff)}
 .sn-root button.sn-danger{background:var(--danger,#b42318);border-color:var(--danger,#b42318);color:#fff}
+.sn-root button:disabled{opacity:.45;cursor:not-allowed;filter:none}
+.sn-root .sn-savenotes{background:var(--ok,#15803d);border-color:var(--ok,#15803d);color:#fff;font-weight:600}
 .sn-root label.sn-chk{color:var(--muted,#9aa3b5);user-select:none;display:flex;gap:4px;align-items:center}
 .sn-root .sn-count{color:var(--muted,#8b93a7);font-size:12px}
-.sn-root .sn-row{display:grid;grid-template-columns:18px 10px minmax(150px,200px) 52px minmax(90px,160px) 1fr auto;gap:8px;align-items:center;padding:8px 12px;border-radius:var(--radius,10px);background:var(--card,#141822);border:1px solid var(--border,#202636);margin-bottom:6px}
-.sn-root .sn-value{font-size:12px;word-break:break-all}
+.sn-root .sn-hint{color:var(--muted,#8b93a7);font-size:11px;margin-left:auto}
+.sn-root .sn-row{display:grid;grid-template-columns:18px 10px minmax(170px,max-content) 54px minmax(140px,1.1fr) minmax(180px,1fr) max-content 132px;gap:10px;align-items:center;padding:8px 12px;border-radius:var(--radius,10px);background:var(--card,#141822);border:1px solid var(--border,#202636);margin-bottom:6px}
+.sn-root .sn-valuewrap{display:flex;align-items:center;gap:6px;min-width:0}
+.sn-root .sn-value{font-size:12px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.sn-root .sn-eye{padding:1px 6px;font-size:12px;line-height:1.4;border-color:transparent;background:transparent}
 .sn-root .sn-row.sn-selected{border-color:var(--primary,#1d4ed8);background:color-mix(in srgb,var(--primary,#1d4ed8) 8%,var(--card,#141822))}
 .sn-root .sn-bulkbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 12px;border-radius:var(--radius,10px);background:var(--bg-elevated,#171a23);border:1px solid var(--primary,#1d4ed8);margin-bottom:10px}
 .sn-root .sn-bulkbar select{max-width:200px}
 .sn-root .sn-row.sn-hasnote{border-color:var(--ok,#274156)}
 .sn-root .sn-dot{width:8px;height:8px;border-radius:50%;background:var(--muted,#4a5468)}
 .sn-root .sn-row.sn-hasnote .sn-dot{background:var(--ok,#3fb27f)}
+.sn-root .sn-row.sn-dirty .sn-dot{background:var(--warn,#f59e0b)}
 .sn-root .sn-mono{font-family:var(--mono,ui-monospace,Menlo,Consolas,monospace);font-size:13px;word-break:break-all}
 .sn-root .sn-kind{font-size:11px;padding:2px 6px;border-radius:6px;text-align:center}
 .sn-root .sn-kind.env{background:color-mix(in srgb,var(--info,#1d2a45) 30%,transparent);color:var(--info,#7fb2ff)}
 .sn-root .sn-kind.secret{background:color-mix(in srgb,var(--warn,#3a2440) 30%,transparent);color:var(--warn,#e08bff)}
-.sn-root .sn-note{width:100%;min-height:34px;resize:vertical}
-.sn-root .sn-meta{color:var(--muted,#7d8598);font-size:11px;text-align:right;white-space:nowrap}
-.sn-root .sn-row.sn-dirty .sn-save{visibility:visible;background:var(--primary,#1d4ed8);border-color:var(--primary,#1d4ed8)}
-.sn-root .sn-save{visibility:hidden}
-.sn-root .sn-rowactions{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end}
-.sn-root .sn-rowactions button{padding:3px 8px;font-size:12px}
+.sn-root .sn-note{width:100%;min-height:34px;resize:none;overflow:hidden}
+.sn-root .sn-row.sn-dirty .sn-note{border-color:var(--warn,#f59e0b)}
+.sn-root .sn-meta{color:var(--muted,#7d8598);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sn-root .sn-rowactions{display:flex;gap:4px;flex-wrap:nowrap;justify-content:flex-end}
+.sn-root .sn-rowactions button{padding:3px 7px;font-size:12px;line-height:1.4}
 .sn-root .sn-group{margin:14px 0 6px;display:flex;gap:8px;align-items:center;cursor:pointer;user-select:none}
 .sn-root .sn-group .sn-gname{font-weight:600;color:var(--text-strong,#fff)}
 .sn-root .sn-group .sn-gcount{color:var(--muted,#8b93a7);font-size:12px}
@@ -167,7 +183,7 @@ const CSS = `
 .sn-root .sn-field{display:flex;flex-direction:column;gap:4px;margin-bottom:10px}
 .sn-root .sn-field > span{color:var(--muted,#9aa3b5);font-size:12px}
 .sn-root .sn-field textarea{min-height:60px;resize:vertical}
-.sn-root .sn-field.sn-error > span{color:var(--danger,#ff6b6b)}
+.sn-root .sn-formerror{color:var(--danger,#ff6b6b);font-size:12px;min-height:14px}
 .sn-root .sn-dialog-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
 .sn-root .sn-toast{position:fixed;right:18px;bottom:18px;padding:8px 14px;border-radius:10px;background:var(--primary,#1d4ed8);color:#fff;font-size:13px;box-shadow:0 4px 16px #0008;z-index:60}
 .sn-root .sn-toast.sn-err{background:var(--danger,#b42318)}
@@ -189,7 +205,13 @@ function fmtDate(ms) {
   return Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString().slice(0, 10) : "";
 }
 
-function renderDialog(host, t, build) {
+/** 备注框高度自适应：先归零再按内容量，可增可减，上限 160px。 */
+function autosize(textarea) {
+  textarea.style.height = "auto";
+  textarea.style.height = Math.min(textarea.scrollHeight, 160) + "px";
+}
+
+function renderDialog(root, build) {
   const back = el("div", "sn-dialog-back");
   const box = el("div", "sn-dialog");
   back.append(box);
@@ -197,35 +219,9 @@ function renderDialog(host, t, build) {
   back.addEventListener("click", (ev) => {
     if (ev.target === back) back.remove();
   });
-  uiState.root.append(back);
-  const first = box.querySelector("input,textarea,select");
+  root.append(back);
+  const first = box.querySelector("input:not([disabled]),textarea,select");
   if (first) first.focus();
-}
-
-function noteDialog(host, t, row, onClose) {
-  renderDialog(host, t, (box, close) => {
-    box.append(el("h3", undefined, `${t.editNote} — ${row.name}`));
-    const field = el("label", "sn-field");
-    field.append(el("span", undefined, t.note));
-    const ta = el("textarea", "sn-note");
-    ta.value = row.note || "";
-    field.append(ta);
-    box.append(field);
-    const actions = el("div", "sn-dialog-actions");
-    const cancel = el("button", undefined, t.cancel);
-    cancel.addEventListener("click", () => {
-      close();
-      onClose?.();
-    });
-    const save = el("button", "sn-primary", t.save);
-    save.addEventListener("click", async () => {
-      await host.request("secretsNotes.write", { op: "note", name: row.name, note: ta.value });
-      close();
-      onClose?.();
-    });
-    actions.append(cancel, save);
-    box.append(actions);
-  });
 }
 
 function mkKindPicker(host, t, current) {
@@ -261,26 +257,30 @@ function mkKindPicker(host, t, current) {
 }
 
 function entryDialog(host, t, existing, groups, onClose) {
-  renderDialog(host, t, (box, close) => {
+  renderDialog(uiState.root, (box, close) => {
     box.append(el("h3", undefined, existing ? `${t.editValue} — ${existing.name}` : t.add));
-    const err = (msg) => {
-      const bar = box.querySelector(".sn-formerror");
-      bar.textContent = msg || "";
-    };
     const formError = el("div", "sn-formerror");
-    formError.style.color = "var(--danger,#ff6b6b)";
-    formError.style.fontSize = "12px";
-    formError.style.minHeight = "14px";
     box.append(formError);
-    const mkField = (labelText, input) => {
+    const mkField = (labelText, input, hint) => {
       const f = el("label", "sn-field");
-      f.append(el("span", undefined, labelText), input);
+      f.append(el("span", undefined, hintText(labelText, hint)), input);
       box.append(f);
       return input;
     };
-    const nameInput = el("input", undefined);
+    const hintText = (label, hint) => (hint ? `${label}（${hint}）` : label);
+    const nameInput = el("input");
     nameInput.type = "text";
     nameInput.placeholder = "MY_SECRET_NAME";
+    nameInput.style.textTransform = "uppercase";
+    nameInput.addEventListener("input", () => {
+      const pos = nameInput.selectionStart;
+      const before = nameInput.value;
+      const after = normalizeName(before);
+      if (after !== before) {
+        nameInput.value = after;
+        nameInput.setSelectionRange(pos, pos);
+      }
+    });
     if (existing) {
       nameInput.value = existing.name;
       nameInput.disabled = true;
@@ -288,13 +288,12 @@ function entryDialog(host, t, existing, groups, onClose) {
     mkField(t.name, nameInput);
     const valueInput = el("textarea");
     valueInput.rows = 3;
-    if (existing && existing.kind === "env" && existing.valuePreview) {
-      valueInput.placeholder = existing.valuePreview;
+    if (existing && existing.kind === "env" && (existing.value || existing.valuePreview)) {
+      valueInput.placeholder = existing.value || existing.valuePreview;
     }
     mkField(t.value, valueInput);
     const kindPicker = mkKindPicker(host, t, existing ? existing.kind : "env");
     if (existing) {
-      // 编辑已有条目：保留其当前 kind（切换会破坏值语义），本次保存不改 kind
       kindPicker.container.querySelectorAll("input").forEach((i) => {
         i.checked = i.value === existing.kind;
         i.disabled = true;
@@ -329,16 +328,16 @@ function entryDialog(host, t, existing, groups, onClose) {
       const kind = existing ? existing.kind : kindPicker.getValue();
       if (!existing) {
         if (!name || !value) {
-          err(t.required);
+          formError.textContent = t.required;
           return;
         }
         if (!NAME_RE.test(name)) {
-          err(t.badName);
+          formError.textContent = t.badName;
           return;
         }
       }
       const params = { name: existing ? existing.name : name, kind };
-      // 编辑已有条目且未重新输入值时跳过 set（value 是官方必填参数，secret 明文不可回读）；仅更新分组/备注
+      // 编辑已有条目且未重新输入值时跳过 set（value 是官方必填参数，secret 明文不可回读）
       if (!existing || value) params.value = value;
       const hosts = hostsInput.value
         .split(/[\n,]/)
@@ -346,17 +345,16 @@ function entryDialog(host, t, existing, groups, onClose) {
         .filter(Boolean);
       if (hosts.length) params.allowedHosts = hosts;
       try {
-        await host.request("secrets.store.set", params);
+        if (!existing || value) await host.request("secrets.store.set", params);
         await host.request("secretsNotes.write", {
           op: "entry.group",
           name: existing ? existing.name : name,
           group: groupSelect.value,
         });
-        if (existing) await host.request("secretsNotes.write", { op: "note", name: existing.name, note: existing.note || "" });
         close();
         onClose?.();
       } catch (e) {
-        err(host.redact ? host.redact(String(e.message || e)) : String(e.message || e));
+        formError.textContent = host.redact ? host.redact(String(e.message || e)) : String(e.message || e);
       }
     });
     actions.append(cancel, save);
@@ -365,7 +363,7 @@ function entryDialog(host, t, existing, groups, onClose) {
 }
 
 function bulkDialog(host, t, groups, onClose) {
-  renderDialog(host, t, (box, close) => {
+  renderDialog(uiState.root, (box, close) => {
     box.append(el("h3", undefined, t.bulk));
     const field = el("label", "sn-field");
     field.append(el("span", undefined, t.bulkHint));
@@ -382,7 +380,7 @@ function bulkDialog(host, t, groups, onClose) {
     const none = el("option", undefined, t.noGroup);
     none.value = "";
     groupSelect.append(none);
-    for (const g of uiState.groups) {
+    for (const g of groups) {
       const opt = el("option", undefined, g.name);
       opt.value = g.id;
       groupSelect.append(opt);
@@ -390,10 +388,7 @@ function bulkDialog(host, t, groups, onClose) {
     const gf = el("label", "sn-field");
     gf.append(el("span", undefined, t.group), groupSelect);
     box.append(gf);
-    const formError = el("div");
-    formError.style.color = "var(--danger,#ff6b6b)";
-    formError.style.fontSize = "12px";
-    formError.style.minHeight = "14px";
+    const formError = el("div", "sn-formerror");
     box.append(formError);
     const actions = el("div", "sn-dialog-actions");
     const cancel = el("button", undefined, t.cancel);
@@ -409,7 +404,7 @@ function bulkDialog(host, t, groups, onClose) {
         if (!trimmed || trimmed.startsWith("#")) continue;
         const eq = trimmed.indexOf("=");
         if (eq <= 0) continue;
-        const name = trimmed.slice(0, eq).trim();
+        const name = normalizeName(trimmed.slice(0, eq).trim());
         const value = trimmed.slice(eq + 1).trim();
         if (!NAME_RE.test(name) || !value) continue;
         parsed.push({ name, value });
@@ -438,8 +433,72 @@ function bulkDialog(host, t, groups, onClose) {
   });
 }
 
+function bulkMoveDialog(host, t, group, onClose) {
+  renderDialog(uiState.root, (box, close) => {
+    box.append(el("h3", undefined, `${t.bulkMove} — ${group.name}`));
+    const field = el("label", "sn-field");
+    field.append(el("span", undefined, t.bulkMoveHint));
+    const ta = el("textarea");
+    ta.rows = 8;
+    ta.style.fontFamily = "var(--mono,monospace)";
+    field.append(ta);
+    box.append(field);
+    const formError = el("div", "sn-formerror");
+    box.append(formError);
+    const actions = el("div", "sn-dialog-actions");
+    const cancel = el("button", undefined, t.cancel);
+    cancel.addEventListener("click", () => {
+      close();
+      onClose?.();
+    });
+    const save = el("button", "sn-primary", t.save);
+    save.addEventListener("click", async () => {
+      let moved = 0;
+      for (const line of ta.value.split("\n")) {
+        const name = normalizeName(line.trim());
+        if (!NAME_RE.test(name)) continue;
+        await host.request("secretsNotes.write", { op: "entry.group", name, group: group.id });
+        moved += 1;
+      }
+      if (!moved) {
+        formError.textContent = t.bulkMoveHint;
+        return;
+      }
+      close();
+      onClose?.(moved);
+    });
+    actions.append(cancel, save);
+    box.append(actions);
+  });
+}
+
+function moveMenu(host, t, row, groups, onClose) {
+  renderDialog(uiState.root, (box, close) => {
+    box.append(el("h3", undefined, `${t.moveTo} — ${row.name}`));
+    const mk = (label, group) => {
+      const b = el("button", undefined, label);
+      b.style.display = "block";
+      b.style.width = "100%";
+      b.style.marginBottom = "6px";
+      b.addEventListener("click", async () => {
+        await host.request("secretsNotes.write", { op: "entry.group", name: row.name, group });
+        close();
+        onClose?.();
+      });
+      box.append(b);
+    };
+    mk(t.noGroup, "");
+    for (const g of groups) mk(g.name, g.id);
+    const actions = el("div", "sn-dialog-actions");
+    const cancel = el("button", undefined, t.cancel);
+    cancel.addEventListener("click", () => close());
+    actions.append(cancel);
+    box.append(actions);
+  });
+}
+
 function groupsDialog(host, t, onClose) {
-  renderDialog(host, t, (box, close) => {
+  renderDialog(uiState.root, (box, close) => {
     box.append(el("h3", undefined, t.groups));
     const list = el("div");
     box.append(list);
@@ -453,9 +512,8 @@ function groupsDialog(host, t, onClose) {
       const d = await host.request("secretsNotes.data").catch(() => ({ groups: [] }));
       uiState.groups = (d.groups ?? []).slice().sort((a, b) => a.order - b.order);
       renderList(uiState.groups);
-      renderBoard(root(), host, t);
+      renderBoard(uiState.root, host, t);
     };
-    const root = () => uiState.root;
     const renderList = (groups) => {
       list.textContent = "";
       for (const g of groups) {
@@ -512,73 +570,6 @@ function groupsDialog(host, t, onClose) {
   });
 }
 
-function bulkMoveDialog(host, t, group, onClose) {
-  renderDialog(host, t, (box, close) => {
-    box.append(el("h3", undefined, `${t.bulkMove} — ${group.name}`));
-    const field = el("label", "sn-field");
-    field.append(el("span", undefined, t.bulkMoveHint));
-    const ta = el("textarea");
-    ta.rows = 8;
-    ta.style.fontFamily = "var(--mono,monospace)";
-    field.append(ta);
-    box.append(field);
-    const formError = el("div");
-    formError.style.color = "var(--danger,#ff6b6b)";
-    formError.style.fontSize = "12px";
-    formError.style.minHeight = "14px";
-    box.append(formError);
-    const actions = el("div", "sn-dialog-actions");
-    const cancel = el("button", undefined, t.cancel);
-    cancel.addEventListener("click", () => {
-      close();
-      onClose?.();
-    });
-    const save = el("button", "sn-primary", t.save);
-    save.addEventListener("click", async () => {
-      let moved = 0;
-      for (const line of ta.value.split("\n")) {
-        const name = line.trim();
-        if (!NAME_RE.test(name)) continue;
-        await host.request("secretsNotes.write", { op: "entry.group", name, group: group.id });
-        moved += 1;
-      }
-      if (!moved) {
-        formError.textContent = t.bulkMoveHint;
-        return;
-      }
-      close();
-      onClose?.(moved);
-    });
-    actions.append(cancel, save);
-    box.append(actions);
-  });
-}
-
-function moveMenu(host, t, row, groups, onClose) {
-  renderDialog(host, t, (box, close) => {
-    box.append(el("h3", undefined, `${t.moveTo} — ${row.name}`));
-    const mk = (label, group) => {
-      const b = el("button", undefined, label);
-      b.style.display = "block";
-      b.style.width = "100%";
-      b.style.marginBottom = "6px";
-      b.addEventListener("click", async () => {
-        await host.request("secretsNotes.write", { op: "entry.group", name: row.name, group });
-        close();
-        onClose?.();
-      });
-      box.append(b);
-    };
-    mk(t.noGroup, "");
-    for (const g of groups) mk(g.name, g.id);
-    const actions = el("div", "sn-dialog-actions");
-    const cancel = el("button", undefined, t.cancel);
-    cancel.addEventListener("click", () => close());
-    actions.append(cancel);
-    box.append(actions);
-  });
-}
-
 async function loadAll(host) {
   const [store, notes] = await Promise.all([
     host.request("secrets.store.list"),
@@ -613,9 +604,37 @@ async function loadAll(host) {
       });
     }
   }
+  // 已拉取的 env 明文跨刷新保留，避免每次重绘都要重新请求
+  const previousValues = new Map((uiState.secrets ?? []).map((r) => [r.name, r.value]));
+  for (const r of rows) {
+    const v = previousValues.get(r.name);
+    if (v !== undefined) r.value = v;
+  }
   uiState.secrets = rows;
   uiState.notesMeta = notes.entries;
   uiState.groups = (notes.groups ?? []).slice().sort((a, b) => a.order - b.order);
+  // 清掉已不存在的条目的草稿与揭示状态
+  const names = new Set(rows.map((r) => r.name));
+  for (const name of [...uiState.drafts.keys()]) if (!names.has(name)) uiState.drafts.delete(name);
+  for (const name of [...uiState.revealed]) if (!names.has(name)) uiState.revealed.delete(name);
+}
+
+async function ensureEnvValues(host) {
+  const missing = uiState.secrets.some((r) => r.kind === "env" && r.value === undefined);
+  if (!missing) return;
+  try {
+    const res = await host.request("secretsNotes.readEnvValues");
+    for (const r of uiState.secrets) {
+      if (r.kind === "env" && r.value === undefined) r.value = res?.values?.[r.name] ?? "";
+    }
+  } catch {
+    for (const r of uiState.secrets) if (r.kind === "env" && r.value === undefined) r.value = "";
+  }
+}
+
+/** 当前行是否揭示：以 revealed 集合为准（逐条眼睛与全局开关共用同一状态）。 */
+function isRevealed(r) {
+  return r.kind === "env" && uiState.revealed.has(r.name);
 }
 
 function renderBoard(root, host, t) {
@@ -627,7 +646,7 @@ function renderBoard(root, host, t) {
     if (!needle) return true;
     return (r.name + " " + r.note).toLowerCase().includes(needle);
   });
-  // 批量选择条：有选中时插入在顶部（仅当未分组/筛选后可见行中包含选中项时保留，避免幽灵选中）
+  // 批量选择条：仅保留仍在当前视图里的选中项，避免幽灵选中
   for (const name of [...uiState.selected]) {
     if (!rows.some((r) => r.name === name)) uiState.selected.delete(name);
   }
@@ -687,22 +706,23 @@ function renderBoard(root, host, t) {
     const bucket = buckets.get(g.id) ?? [];
     if (!bucket.length && g.id !== "") continue;
     shown += bucket.length;
+    const head = el("div", "sn-group");
     if (g.id) {
-      const head = el("div", "sn-group");
-      const caret = el("span", "sn-caret", g.collapsed ? "▸" : "▾");
-      head.append(caret, el("span", "sn-gname", g.name), el("span", "sn-gcount", String(bucket.length)));
+      head.append(
+        el("span", "sn-caret", g.collapsed ? "▸" : "▾"),
+        el("span", "sn-gname", g.name),
+        el("span", "sn-gcount", String(bucket.length)),
+      );
       head.addEventListener("click", async () => {
         await host.request("secretsNotes.write", { op: "group.setCollapsed", id: g.id, collapsed: !g.collapsed });
         uiState.refresh?.();
       });
-      board.append(head);
-      if (g.collapsed) continue;
     } else {
-      const head = el("div", "sn-group");
       head.append(el("span", "sn-caret", "▾"), el("span", "sn-gname", g.name), el("span", "sn-gcount", String(bucket.length)));
-      board.append(head);
     }
-    for (const r of bucket) board.append(renderRow(root, host, t, r, g.id === ""));
+    board.append(head);
+    if (g.id && g.collapsed) continue;
+    for (const r of bucket) board.append(renderRow(root, host, t, r));
   }
   if (!shown) {
     board.append(el("div", "sn-empty", rows.length ? t.empty : t.loading));
@@ -711,10 +731,24 @@ function renderBoard(root, host, t) {
     uiState.secrets.length,
     uiState.secrets.filter((r) => !r.note).length,
   );
+  updateSaveButton(root, t);
 }
 
-function renderRow(root, host, t, r, inNoGroup) {
-  const row = el("div", "sn-row" + (r.note ? " sn-hasnote" : "") + (r.dangling ? " sn-dangling" : ""));
+function updateSaveButton(root, t) {
+  const btn = root.querySelector(".sn-savenotes");
+  if (!btn) return;
+  const n = uiState.drafts.size;
+  btn.textContent = t.saveNotes(n);
+  btn.disabled = n === 0;
+}
+
+function renderRow(root, host, t, r) {
+  const draft = uiState.drafts.get(r.name);
+  const dirty = draft !== undefined;
+  const row = el(
+    "div",
+    "sn-row" + (r.note ? " sn-hasnote" : "") + (r.dangling ? " sn-dangling" : "") + (dirty ? " sn-dirty" : ""),
+  );
   const chk = el("input");
   chk.type = "checkbox";
   chk.checked = uiState.selected.has(r.name);
@@ -726,76 +760,109 @@ function renderRow(root, host, t, r, inNoGroup) {
   row.append(chk);
   row.append(el("span", "sn-dot"));
   const name = el("div", "sn-mono", r.name);
+  name.title = r.name;
   if (r.dangling) name.append(el("span", undefined, ` (${t.orphan})`));
   row.append(name);
   row.append(el("span", "sn-kind " + (r.kind === "env" || r.kind === "secret" ? r.kind : ""), r.kind));
+
+  // 值列 + 行内眼睛
+  const valueWrap = el("div", "sn-valuewrap");
   const value = el("div", "sn-value");
+  const revealed = isRevealed(r);
   if (r.kind === "env") {
-    if (uiState.showValues && (r.value || r.valuePreview)) {
-      value.textContent = r.value || r.valuePreview;
-      value.classList.add("sn-mono");
-    } else if (uiState.showValues) {
-      value.textContent = "…";
-      value.style.color = "var(--muted,#7d8598)";
-    } else {
-      value.textContent = "••••••••";
-      value.style.color = "var(--muted,#7d8598)";
-    }
+    const text = revealed ? r.value || r.valuePreview || "…" : "••••••••";
+    value.textContent = text;
+    value.title = revealed ? text : "";
+    if (!revealed) value.style.color = "var(--muted,#7d8598)";
+    else value.classList.add("sn-mono");
   } else {
-    value.textContent = uiState.showValues && r.kind === "secret" ? t.writeOnly : "••••••••";
+    value.textContent = revealed || uiState.allRevealed ? t.writeOnly : "••••••••";
+    value.title = t.writeOnly;
     value.style.color = "var(--muted,#7d8598)";
   }
-  row.append(value);
+  valueWrap.append(value);
+  const eye = el("button", "sn-eye", revealed ? "🙈" : "👁");
+  eye.title = revealed ? t.hideOne : t.revealOne;
+  if (r.kind !== "env") {
+    eye.disabled = true;
+    eye.title = t.writeOnly;
+  }
+  eye.addEventListener("click", async (ev) => {
+    ev.stopPropagation();
+    if (revealed) {
+      uiState.revealed.delete(r.name);
+    } else {
+      await ensureEnvValues(host);
+      uiState.revealed.add(r.name);
+    }
+    uiState.allRevealed = envCount() > 0 && uiState.revealed.size === envCount();
+    syncGlobalEye(root, t);
+    renderBoard(root, host, t);
+  });
+  valueWrap.append(eye);
+  row.append(valueWrap);
+
+  // 备注列：草稿优先，输入即入草稿
   const note = el("textarea", "sn-note");
-  note.value = r.note || "";
+  note.value = dirty ? draft : r.note || "";
   note.placeholder = t.notePlaceholder;
   note.rows = 1;
-  const save = async () => {
-    const text = note.value.trim();
-    try {
-      await host.request("secretsNotes.write", { op: "note", name: r.name, note: text });
-      showToast(root, t, `${t.saved}: ${r.name}`);
-      uiState.refresh?.();
-    } catch (e) {
-      showToast(root, t, `${t.saveFailed}: ${e.message || e}`, true);
-    }
-  };
+  note.title = t.hintCtrlEnter;
   note.addEventListener("input", () => {
-    row.classList.add("sn-dirty");
-    note.style.height = "auto";
-    note.style.height = Math.min(note.scrollHeight, 160) + "px";
+    const text = note.value;
+    if (text === (r.note || "")) {
+      uiState.drafts.delete(r.name);
+      row.classList.remove("sn-dirty");
+    } else {
+      uiState.drafts.set(r.name, text);
+      row.classList.add("sn-dirty");
+    }
+    autosize(note);
+    updateSaveButton(root, t);
   });
   note.addEventListener("keydown", (ev) => {
-    if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) save();
+    if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) {
+      ev.preventDefault();
+      saveAllDrafts(root, host, t);
+    }
   });
   row.append(note);
+  requestAnimationFrame(() => autosize(note));
+
+  // 行操作：图标按钮（省横向空间），title 保留文字说明
   const actions = el("div", "sn-rowactions");
-  const saveBtn = el("button", "sn-save", t.save);
-  saveBtn.addEventListener("click", save);
-  actions.append(saveBtn);
-  const moveBtn = el("button", undefined, t.moveTo);
-  moveBtn.addEventListener("click", () => moveMenu(host, t, r, uiState.groups, () => uiState.refresh?.()));
-  actions.append(moveBtn);
+  const mkIcon = (glyph, label, cls, onClick) => {
+    const b = el("button", cls, glyph);
+    b.title = label;
+    b.setAttribute("aria-label", label);
+    b.addEventListener("click", onClick);
+    return b;
+  };
+  actions.append(
+    mkIcon("📁", t.moveTo, undefined, () => moveMenu(host, t, r, uiState.groups, () => uiState.refresh?.())),
+  );
   if (!r.dangling) {
-    const valueBtn = el("button", undefined, t.editValue);
-    valueBtn.addEventListener("click", () =>
-      entryDialog(host, t, { ...r, note: note.value.trim(), group: r.group }, uiState.groups, () => uiState.refresh?.()),
+    actions.append(
+      mkIcon("✎", t.editValue, undefined, () =>
+        entryDialog(host, t, { ...r, note: note.value, group: r.group }, uiState.groups, () => uiState.refresh?.()),
+      ),
     );
-    actions.append(valueBtn);
-    const delBtn = el("button", "sn-danger", t.delete);
-    delBtn.addEventListener("click", async () => {
-      if (!window.confirm(t.confirmDelete(r.name))) return;
-      try {
-        await host.request("secrets.store.delete", { name: r.name });
-        await host.request("secretsNotes.write", { op: "note", name: r.name, note: "" });
-        uiState.refresh?.();
-      } catch (e) {
-        showToast(root, t, `${t.saveFailed}: ${e.message || e}`, true);
-      }
-    });
-    actions.append(delBtn);
+    actions.append(
+      mkIcon("🗑", t.delete, "sn-danger", async () => {
+        if (!window.confirm(t.confirmDelete(r.name))) return;
+        try {
+          await host.request("secrets.store.delete", { name: r.name });
+          await host.request("secretsNotes.write", { op: "note", name: r.name, note: "" });
+          uiState.drafts.delete(r.name);
+          uiState.refresh?.();
+        } catch (e) {
+          showToast(root, t, `${t.saveFailed}: ${e.message || e}`, true);
+        }
+      }),
+    );
   }
   row.append(actions);
+
   const meta = el(
     "div",
     "sn-meta",
@@ -803,11 +870,43 @@ function renderRow(root, host, t, r, inNoGroup) {
       .filter(Boolean)
       .join(" "),
   );
-  const metaWrap = el("div");
-  metaWrap.style.display = "contents";
-  metaWrap.append(meta);
+  meta.title = meta.textContent;
   row.append(meta);
   return row;
+}
+
+function envCount() {
+  return uiState.secrets.filter((r) => r.kind === "env").length;
+}
+
+function syncGlobalEye(root, t) {
+  const btn = root.querySelector(".sn-globaleye");
+  if (!btn) return;
+  const all = envCount() > 0 && uiState.revealed.size >= envCount();
+  uiState.allRevealed = all;
+  btn.textContent = all ? t.hideValues : t.showValues;
+}
+
+async function saveAllDrafts(root, host, t) {
+  const entries = [...uiState.drafts.entries()];
+  if (!entries.length) {
+    showToast(root, t, t.noDrafts);
+    return;
+  }
+  let ok = 0;
+  let failed = 0;
+  for (const [name, text] of entries) {
+    try {
+      await host.request("secretsNotes.write", { op: "note", name, note: text.trim() });
+      uiState.drafts.delete(name);
+      ok += 1;
+    } catch {
+      failed += 1;
+    }
+  }
+  showToast(root, t, failed ? `${t.saveFailed} ${failed} / ${ok + failed}` : t.savedAll(ok), failed > 0);
+  if (ok) await uiState.refresh?.();
+  else renderBoard(root, host, t);
 }
 
 function showToast(root, t, msg, isErr) {
@@ -824,7 +923,7 @@ const page = {
   mount(container, context) {
     const host = context.host;
     const t = I18N[host.locale?.startsWith("zh") ? "zh" : "en"] ?? I18N.en;
-    // mount 时先初始化全局状态：后续构建 UI（如眼睛按钮读 uiState.showValues）依赖它
+    // mount 时先初始化全局状态：后续构建 UI 依赖它（今天踩过 null 与 TDZ 两个坑）
     uiState = {
       root: container,
       secrets: [],
@@ -832,13 +931,17 @@ const page = {
       groups: [],
       query: "",
       missOnly: false,
-      showValues: false,
       selected: new Set(),
+      revealed: new Set(),
+      allRevealed: false,
+      drafts: new Map(),
       refresh: null,
     };
     container.classList.add("sn-root");
-    container.style.padding = "8px 12px 40px";
+    container.style.padding = "0 0 40px";
 
+    // 吸顶区：标题 + 操作行
+    const sticky = el("div", "sn-sticky");
     const title = el("h2", "sn-title", `🔑 ${t.title}`);
     const bar = el("div", "sn-bar");
     const search = el("input");
@@ -849,31 +952,31 @@ const page = {
     miss.type = "checkbox";
     missLabel.append(miss, el("span", undefined, t.missOnly));
     const count = el("span", "sn-count");
-    const reload = el("button", undefined, t.reload);
-    const eye = el("button", undefined, uiState.showValues ? t.hideValues : t.showValues);
-    eye.title = t.showValues;
-    eye.addEventListener("click", async () => {
-      if (!uiState.showValues) {
-        // 首次揭示：拉取 env 明文（operator.admin RPC，secret 物理不可读）
-        try {
-          const values = await host.request("secretsNotes.readEnvValues");
-          for (const r of uiState.secrets) {
-            if (r.kind === "env" && !r.value && values.values?.[r.name]) r.value = values.values[r.name];
-          }
-        } catch {
-          /* 失败时仍切换，值为占位 */
-        }
+    const globalEye = el("button", "sn-globaleye", t.showValues);
+    globalEye.title = t.showValues;
+    globalEye.addEventListener("click", async () => {
+      if (uiState.allRevealed) {
+        uiState.revealed.clear();
+      } else {
+        await ensureEnvValues(host);
+        for (const r of uiState.secrets) if (r.kind === "env") uiState.revealed.add(r.name);
       }
-      uiState.showValues = !uiState.showValues;
-      eye.textContent = uiState.showValues ? t.hideValues : t.showValues;
+      syncGlobalEye(container, t);
       renderBoard(container, host, t);
     });
+    const saveBtn = el("button", "sn-savenotes", t.saveNotes(0));
+    saveBtn.disabled = true;
+    saveBtn.title = t.hintCtrlEnter;
+    saveBtn.addEventListener("click", () => saveAllDrafts(container, host, t));
     const addBtn = el("button", "sn-primary", `+ ${t.add}`);
     const bulkBtn = el("button", undefined, t.bulk);
     const groupsBtn = el("button", undefined, t.groups);
-    bar.append(search, missLabel, count, eye, addBtn, bulkBtn, groupsBtn, reload);
+    const reload = el("button", undefined, t.reload);
+    const hint = el("span", "sn-hint", t.hintCtrlEnter);
+    bar.append(search, missLabel, count, globalEye, saveBtn, addBtn, bulkBtn, groupsBtn, reload, hint);
+    sticky.append(title, bar);
     const board = el("div", "sn-board");
-    container.append(title, bar, board);
+    container.append(sticky, board);
 
     const refresh = async () => {
       board.textContent = "";
@@ -881,6 +984,7 @@ const page = {
       try {
         await loadAll(host);
         renderBoard(container, host, t);
+        syncGlobalEye(container, t);
       } catch (e) {
         board.textContent = "";
         board.append(el("div", "sn-empty", `${t.loadFailed}: ${e.message || e}`));
@@ -893,13 +997,14 @@ const page = {
       renderBoard(container, host, t);
     });
     miss.addEventListener("change", () => {
-      uiState.missOnly = miss.checked;
+      uiState.missOnly = missOnlyChecked(miss);
       renderBoard(container, host, t);
     });
-    reload.addEventListener("click", refresh);
-    addBtn.addEventListener("click", () =>
-      entryDialog(host, t, null, uiState.groups, () => refresh()),
-    );
+    reload.addEventListener("click", () => {
+      if (uiState.drafts.size && !window.confirm(t.unsavedHint(uiState.drafts.size))) return;
+      refresh();
+    });
+    addBtn.addEventListener("click", () => entryDialog(host, t, null, uiState.groups, () => refresh()));
     bulkBtn.addEventListener("click", () =>
       bulkDialog(host, t, uiState.groups, (imported) => {
         if (typeof imported === "number") showToast(container, t, t.bulkCount(imported));
@@ -912,16 +1017,30 @@ const page = {
     style.textContent = CSS;
     container.append(style);
 
+    // 离开页面（宿主内导航）时若有未保存草稿，提示一次
+    const beforeUnload = (ev) => {
+      if (!uiState?.drafts?.size) return;
+      ev.preventDefault();
+      ev.returnValue = "";
+    };
+    window.addEventListener("beforeunload", beforeUnload);
+    // 宿主是单页应用，页面内切换不会触发 beforeunload；在 dispose 前无法阻断，所以用 beforeunload + 刷新按钮确认双保险。
+
     refresh();
 
     return {
       dispose() {
+        window.removeEventListener("beforeunload", beforeUnload);
         uiState = null;
         container.textContent = "";
       },
     };
   },
 };
+
+function missOnlyChecked(miss) {
+  return miss.checked;
+}
 
 export default defineControlUiPlugin({
   id: "secrets-notes",

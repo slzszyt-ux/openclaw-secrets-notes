@@ -8,7 +8,8 @@ import { DatabaseSync } from "node:sqlite";
 import { definePluginEntry } from "openclaw/plugin-sdk/plugin-entry";
 
 const PLUGIN_ID = "secrets-notes";
-const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+// 官方密钥名称规则（gateway-protocol SecretStoreNameSchema），与 UI 侧保持一致
+const NAME_RE = /^[A-Z][A-Z0-9_]{0,127}$/;
 const GROUP_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
 // env 值安全读取（operator.admin RPC）：仅当主人面板主动请求时，由网关进程内 readOnly 直读
