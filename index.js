@@ -59,6 +59,20 @@ function readEnvValues() {
     db.close();
   }
 }
+
+/** 隐藏模式下的脱敏预览：首尾各留 4 位，中间用 • 代替；短值只留首 2 位。浏览器在未揭示时只拿到这个。 */
+function maskValue(value) {
+  const s = String(value ?? "");
+  if (s.length <= 8) return s.length <= 2 ? "••••" : s.slice(0, 2) + "•".repeat(Math.max(4, s.length - 2));
+  return s.slice(0, 4) + "•".repeat(Math.min(12, Math.max(4, s.length - 8))) + s.slice(-4);
+}
+
+function readEnvPreviews() {
+  const values = readEnvValues();
+  const out = {};
+  for (const [name, value] of Object.entries(values)) out[name] = maskValue(value);
+  return out;
+}
 const MAX_NOTE_CHARS = 2000;
 const MAX_GROUP_NAME_CHARS = 60;
 const MAX_BODY_BYTES = 256 * 1024;
@@ -164,6 +178,17 @@ export default definePluginEntry({
   name: "Secrets Notes",
   description: "Secret store notes, groups and full key management panel for the Control UI",
   register(api) {
+    api.registerGatewayMethod(
+      "secretsNotes.readEnvPreviews",
+      async () => {
+        try {
+          return { ok: true, previews: readEnvPreviews() };
+        } catch (error) {
+          return { ok: false, previews: {}, error: error.message };
+        }
+      },
+      { scope: "operator.read" },
+    );
     api.registerGatewayMethod(
       "secretsNotes.readEnvValues",
       async () => {

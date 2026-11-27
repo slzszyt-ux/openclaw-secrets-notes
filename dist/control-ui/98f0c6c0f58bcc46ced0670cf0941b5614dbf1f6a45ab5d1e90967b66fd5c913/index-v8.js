@@ -153,7 +153,7 @@ const CSS = `
 .sn-root label.sn-chk{color:var(--muted,#9aa3b5);user-select:none;display:flex;gap:4px;align-items:center}
 .sn-root .sn-count{color:var(--muted,#8b93a7);font-size:12px}
 .sn-root .sn-hint{color:var(--muted,#8b93a7);font-size:11px;margin-left:auto}
-.sn-root .sn-row{display:grid;grid-template-columns:18px 10px minmax(170px,max-content) 54px minmax(140px,1.1fr) minmax(180px,1fr) max-content 132px;gap:10px;align-items:center;padding:8px 12px;border-radius:var(--radius,10px);background:var(--card,#141822);border:1px solid var(--border,#202636);margin-bottom:6px}
+.sn-root .sn-row{display:grid;grid-template-columns:18px 10px 240px 54px minmax(140px,1.1fr) minmax(180px,1fr) max-content 132px;gap:10px;align-items:center;padding:8px 12px;border-radius:var(--radius,10px);background:var(--card,#141822);border:1px solid var(--border,#202636);margin-bottom:6px}
 .sn-root .sn-valuewrap{display:flex;align-items:center;gap:6px;min-width:0}
 .sn-root .sn-value{font-size:12px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
 .sn-root .sn-eye{padding:1px 6px;font-size:12px;line-height:1.4;border-color:transparent;background:transparent}
@@ -571,17 +571,20 @@ function groupsDialog(host, t, onClose) {
 }
 
 async function loadAll(host) {
-  const [store, notes] = await Promise.all([
+  const [store, notes, previews] = await Promise.all([
     host.request("secrets.store.list"),
     host.request("secretsNotes.data").catch(() => ({ entries: {}, groups: [] })),
+    // 隐藏模式用的脱敏预览（首尾各 4 位）；完整值仍只在点眼睛时才请求
+    host.request("secretsNotes.readEnvPreviews").catch(() => ({ previews: {} })),
   ]);
+  const previewMap = previews?.previews ?? {};
   const storeRows = (store.entries ?? []).map((e) => ({
     name: e.name,
     kind: e.kind,
     updatedBy: e.updatedBy || "",
     createdAt: fmtDate(e.createdAtMs),
     updatedAt: fmtDate(e.updatedAtMs),
-    valuePreview: typeof e.valuePreview === "string" ? e.valuePreview : "",
+    valuePreview: previewMap[e.name] ?? "",
   }));
   const byName = new Map(storeRows.map((r) => [r.name, r]));
   const rows = storeRows.map((r) => {
@@ -762,19 +765,18 @@ function renderRow(root, host, t, r) {
   const name = el("div", "sn-mono", r.name);
   name.title = r.name;
   if (r.dangling) name.append(el("span", undefined, ` (${t.orphan})`));
-  row.append(name);
-  row.append(el("span", "sn-kind " + (r.kind === "env" || r.kind === "secret" ? r.kind : ""), r.kind));
+  row.append(name);  row.append(el("span", "sn-kind " + (r.kind === "env" || r.kind === "secret" ? r.kind : ""), r.kind));
 
   // 值列 + 行内眼睛
   const valueWrap = el("div", "sn-valuewrap");
   const value = el("div", "sn-value");
   const revealed = isRevealed(r);
   if (r.kind === "env") {
-    const text = revealed ? r.value || r.valuePreview || "…" : "••••••••";
+    const text = revealed ? r.value || r.valuePreview || "…" : r.valuePreview || "••••••••";
     value.textContent = text;
     value.title = revealed ? text : "";
-    if (!revealed) value.style.color = "var(--muted,#7d8598)";
-    else value.classList.add("sn-mono");
+    value.style.color = revealed ? "" : "var(--muted,#7d8598)";
+    if (revealed) value.classList.add("sn-mono");
   } else {
     value.textContent = revealed || uiState.allRevealed ? t.writeOnly : "••••••••";
     value.title = t.writeOnly;
