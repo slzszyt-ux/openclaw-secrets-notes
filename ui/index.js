@@ -628,14 +628,15 @@ function isRevealed(r) {
   return r.kind === "env" && uiState.revealed.has(r.name);
 }
 
-/** 分组折叠/展开：只切换行的 display，不重新拉数据、不重绘整页（避免闪烁） */
-function toggleGroupRows(groupId, wasCollapsed, bucket) {
-  const root = document.querySelector(".sn-board");
-  if (!root) return;
+/** 分组折叠/展开：只切换行的 display，不重新拉数据、不重绘整页（避免闪烁）
+ * 注意：宿主环境 CSS.escape 不可用，改为遍历行按 dataset 匹配，避免属性选择器转义问题。 */
+function toggleGroupRows(groupId, wasCollapsed) {
+  const board = document.querySelector(".sn-board");
+  if (!board) return;
   const show = wasCollapsed;
-  for (const r of bucket) {
-    const row = root.querySelector(`.sn-row[data-sn-name="${CSS.escape(r.name)}"]`);
-    if (row) row.style.display = show ? "" : "none";
+  const id = groupId || "";
+  for (const row of board.querySelectorAll(".sn-row")) {
+    if ((row.dataset.snGroup || "") === id) row.style.display = show ? "" : "none";
   }
 }
 
@@ -724,9 +725,9 @@ function renderBoard(root, host, t) {
       if (g.id === "") {
         // 未分组：只存内存，不持久化
         uiState.noGroupCollapsed = !uiState.noGroupCollapsed;
-        toggleGroupRows(g.id, g.collapsed, bucket);
+        toggleGroupRows(g.id, g.collapsed);
       } else {
-        toggleGroupRows(g.id, g.collapsed, bucket);
+        toggleGroupRows(g.id, g.collapsed);
         // 折叠状态后台落盘，不阻塞 UI
         host.request("secretsNotes.write", { op: "group.setCollapsed", id: g.id, collapsed: !g.collapsed }).catch(() => {});
       }
