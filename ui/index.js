@@ -693,7 +693,7 @@ function renderBoard(root, host, t) {
   let shown = 0;
   for (const g of orderedGroups) {
     const bucket = buckets.get(g.id) ?? [];
-    if (!bucket.length && g.id !== "") continue;
+    // 分组无论是否有条目都渲染：新建的空分组必须可见，主人才能把条目移进去
     shown += bucket.length;
     const head = el("div", "sn-group");
     if (g.id) {
@@ -713,7 +713,9 @@ function renderBoard(root, host, t) {
     if (g.id && g.collapsed) continue;
     for (const r of bucket) board.append(renderRow(root, host, t, r));
   }
-  if (!shown) {
+  // 有分组时分组标题本身就是内容，不再额外显示空提示
+  const renderedHeads = orderedGroups.filter((g) => g.id !== "" || buckets.get("")?.length).length;
+  if (!shown && !renderedHeads) {
     board.append(el("div", "sn-empty", rows.length ? t.empty : t.loading));
   }
   root.querySelector(".sn-count").textContent = t.count(
