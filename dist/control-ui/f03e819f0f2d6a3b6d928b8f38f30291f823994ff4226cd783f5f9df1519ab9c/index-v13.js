@@ -317,6 +317,13 @@ function entryDialog(host, t, existing, groups, onClose) {
     }
     groupSelect.value = existing?.group || "";
     mkField(t.group, groupSelect);
+    const noteInput = el("textarea");
+    noteInput.rows = 3;
+    noteInput.placeholder = t.notePlaceholder;
+    noteInput.value = existing?.note || "";
+    noteInput.addEventListener("input", () => autosize(noteInput));
+    mkField(t.note, noteInput);
+    autosize(noteInput);
     const actions = el("div", "sn-dialog-actions");
     const cancel = el("button", undefined, t.cancel);
     cancel.addEventListener("click", () => {
@@ -353,6 +360,12 @@ function entryDialog(host, t, existing, groups, onClose) {
           name: existing ? existing.name : name,
           group: groupSelect.value,
         });
+        await host.request("secretsNotes.write", {
+          op: "note",
+          name: existing ? existing.name : name,
+          note: noteInput.value.trim(),
+        });
+        uiState.drafts.delete(existing ? existing.name : name);
         close();
         onClose?.();
       } catch (e) {
