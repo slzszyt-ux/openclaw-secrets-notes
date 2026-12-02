@@ -179,8 +179,8 @@ const CSS = `
 .sn-root .sn-group .sn-gname{font-weight:600;color:var(--text-strong,#fff)}
 .sn-root .sn-group .sn-gcount{color:var(--muted,#8b93a7);font-size:12px}
 .sn-root .sn-group .sn-caret{color:var(--muted,#8b93a7)}
-.sn-root .sn-dialog-back{position:fixed;inset:0;background:#0009;display:flex;align-items:flex-start;justify-content:center;z-index:50;padding-top:8vh}
-.sn-root .sn-dialog{background:var(--bg-elevated,#171a23);border:1px solid var(--border,#2c3140);border-radius:var(--radius,12px);padding:18px;min-width:min(520px,92vw);max-width:92vw;max-height:80vh;overflow:auto}
+.sn-root .sn-dialog-back{position:fixed;inset:0;background:#0009;display:flex;align-items:flex-start;justify-content:center;z-index:50;padding:4vh 0}
+.sn-root .sn-dialog{background:var(--bg-elevated,#171a23);border:1px solid var(--border,#2c3140);border-radius:var(--radius,12px);padding:18px;min-width:min(520px,92vw);max-width:92vw;max-height:92vh;overflow:auto}
 .sn-root .sn-dialog h3{margin:0 0 12px;color:var(--text-strong,#fff);font-size:16px}
 .sn-root .sn-field{display:flex;flex-direction:column;gap:4px;margin-bottom:10px}
 .sn-root .sn-field > span{color:var(--muted,#9aa3b5);font-size:12px}
