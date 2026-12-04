@@ -218,9 +218,6 @@ function renderDialog(root, build) {
   const box = el("div", "sn-dialog");
   back.append(box);
   build(box, () => back.remove());
-  back.addEventListener("click", (ev) => {
-    if (ev.target === back) back.remove();
-  });
   root.append(back);
   const first = box.querySelector("input:not([disabled]),textarea,select");
   if (first) first.focus();
